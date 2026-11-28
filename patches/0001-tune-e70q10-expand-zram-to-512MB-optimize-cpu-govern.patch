@@ -1,0 +1,68 @@
+From a5430e1496b91d09b57e3ec23d317a13a28bc165 Mon Sep 17 00:00:00 2001
+From: orakhada <orakhada@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 19:15:53 +0900
+Subject: [PATCH 1/4] tune(e70q10): expand zram to 512MB, optimize cpu
+ governor, set deadline scheduler and stop bloat services
+
+---
+ fstab.E70Q10   |  2 +-
+ init.E70Q10.rc | 22 +++++++++++++++++++---
+ 2 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/fstab.E70Q10 b/fstab.E70Q10
+index 90dccfd..92fb2e0 100644
+--- a/fstab.E70Q10
++++ b/fstab.E70Q10
+@@ -12,4 +12,4 @@
+ # 25% is deliberately conservative: this is a single Cortex-A9, so every swap-in
+ # costs decompression time on the only core. fs_mgr resolves the percentage
+ # against _SC_PHYS_PAGES and writes it to /sys/block/zram0/disksize.
+-/dev/block/zram0      none     swap  defaults                             zramsize=25%,max_comp_streams=1
++/dev/block/zram0      none     swap  defaults                             zramsize=50%,max_comp_streams=1
+diff --git a/init.E70Q10.rc b/init.E70Q10.rc
+index 758777e..91174d8 100644
+--- a/init.E70Q10.rc
++++ b/init.E70Q10.rc
+@@ -72,11 +72,11 @@ on boot
+     # They only exist once the governor is selected, hence the ordering below.
+     write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor interactive
+ 
+-    # go_hispeed_load 99 -> 85 and target_loads 90 -> 80 so the core reaches
++    # go_hispeed_load 80 and target_loads 75 so the core reaches
+     # 996 MHz during a page turn instead of riding the bottom OPP.
+     write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 996000
+-    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 85
+-    write /sys/devices/system/cpu/cpufreq/interactive/target_loads 80
++    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 80
++    write /sys/devices/system/cpu/cpufreq/interactive/target_loads 75
+     # Times are microseconds. Defaults kept: 20 ms evaluation and above-hispeed
+     # delay, 80 ms hold after a raise.
+     write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000
+@@ -86,8 +86,24 @@ on boot
+     # device, so iowait must count as busy or the governor idles through it.
+     write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 1
+ 
++    # eMMC and SD storage I/O scheduler and read-ahead tuning
++    write /sys/block/mmcblk0/queue/scheduler deadline
++    write /sys/block/mmcblk0/queue/read_ahead_kb 512
++    write /sys/block/mmcblk1/queue/scheduler deadline
++    write /sys/block/mmcblk1/queue/read_ahead_kb 512
++
++    # Virtual Memory and Cache tuning
++    write /proc/sys/vm/swappiness 80
++    write /proc/sys/vm/vfs_cache_pressure 60
++
+ on property:sys.boot_completed=1
+     start e70q10_eink_defaults
++    # Clean up non-existent hardware services on E70Q10
++    stop cameraserver
++    stop audioserver
++    stop audio-hal-2-0
++    stop drm
++    stop mediadrm
+ 
+ service e70q10_eink_defaults /system/bin/sh /system/bin/e70q10-eink-settings
+     class late_start
+-- 
+2.53.0
+

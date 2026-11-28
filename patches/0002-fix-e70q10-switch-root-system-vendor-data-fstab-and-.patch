@@ -1,0 +1,44 @@
+From a77215f4277de4751c5943b6fe6203045fc24fc5 Mon Sep 17 00:00:00 2001
+From: orakhada <orakhada@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:07:52 +0900
+Subject: [PATCH 2/4] fix(e70q10): switch root/system/vendor/data fstab and
+ early-init wait from mmcblk1 to mmcblk0
+
+---
+ fstab.E70Q10   | 9 ++++-----
+ init.E70Q10.rc | 2 +-
+ 2 files changed, 5 insertions(+), 6 deletions(-)
+
+diff --git a/fstab.E70Q10 b/fstab.E70Q10
+index 92fb2e0..88db4a1 100644
+--- a/fstab.E70Q10
++++ b/fstab.E70Q10
+@@ -1,8 +1,7 @@
+-# External SD layout used only by the E70Q10 Android 8 bring-up image.
+-# Internal eMMC is /dev/block/mmcblk0 and is intentionally absent.
+-/dev/block/mmcblk1p2  /system  ext4  ro,barrier=1                         wait
+-/dev/block/mmcblk1p3  /vendor  ext4  ro,barrier=1                         wait
+-/dev/block/mmcblk1p4  /data    ext4  noatime,nosuid,nodev,errors=panic    wait,check
++# Internal eMMC layout for E70Q10 Android 8
++/dev/block/mmcblk0p2  /system  ext4  ro,barrier=1                         wait
++/dev/block/mmcblk0p3  /vendor  ext4  ro,barrier=1                         wait
++/dev/block/mmcblk0p4  /data    ext4  noatime,nosuid,nodev,errors=panic    wait,check
+ 
+ # zram swap. The board has 1 GB of DDR and no GMS, and CONFIG_SWAP/CONFIG_ZRAM/
+ # CONFIG_ZSMALLOC are already enabled in e70q10_defconfig, so no kernel change
+diff --git a/init.E70Q10.rc b/init.E70Q10.rc
+index 91174d8..003d668 100644
+--- a/init.E70Q10.rc
++++ b/init.E70Q10.rc
+@@ -6,7 +6,7 @@ on early-init
+     write /proc/sys/kernel/printk "4 4 1 7"
+     write /proc/sys/kernel/panic 10
+     mount debugfs debugfs /sys/kernel/debug mode=0755
+-    wait /dev/block/mmcblk1p1
++    wait /dev/block/mmcblk0p1
+ 
+ on fs
+     # Only external SD partitions are present in this fstab.
+-- 
+2.53.0
+

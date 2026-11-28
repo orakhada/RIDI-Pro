@@ -1,0 +1,35 @@
+From 6a64d37ee001107b2f4cf30c16ebdbd267804c7c Mon Sep 17 00:00:00 2001
+From: orakhada <orakhada@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 20:12:41 +0900
+Subject: [PATCH 3/4] fix(e70q10): map exact eMMC partitions in fstab
+ (system=p5, vendor=p8, data=p7, cache=p6)
+
+---
+ fstab.E70Q10 | 13 ++++++++++---
+ 1 file changed, 10 insertions(+), 3 deletions(-)
+
+diff --git a/fstab.E70Q10 b/fstab.E70Q10
+index 88db4a1..f84b9b8 100644
+--- a/fstab.E70Q10
++++ b/fstab.E70Q10
+@@ -1,7 +1,14 @@
+ # Internal eMMC layout for E70Q10 Android 8
+-/dev/block/mmcblk0p2  /system  ext4  ro,barrier=1                         wait
+-/dev/block/mmcblk0p3  /vendor  ext4  ro,barrier=1                         wait
+-/dev/block/mmcblk0p4  /data    ext4  noatime,nosuid,nodev,errors=panic    wait,check
++# mmcblk0p1: boot (32MB)
++# mmcblk0p2: recovery (32MB)
++# mmcblk0p5: system (1024MB)
++# mmcblk0p6: cache (64MB)
++# mmcblk0p7: data (6018MB)
++# mmcblk0p8: vendor (256MB)
++/dev/block/mmcblk0p5  /system  ext4  ro,barrier=1                         wait
++/dev/block/mmcblk0p8  /vendor  ext4  ro,barrier=1                         wait
++/dev/block/mmcblk0p7  /data    ext4  noatime,nosuid,nodev,errors=panic    wait,check
++/dev/block/mmcblk0p6  /cache   ext4  noatime,nosuid,nodev,errors=panic    wait,check
+ 
+ # zram swap. The board has 1 GB of DDR and no GMS, and CONFIG_SWAP/CONFIG_ZRAM/
+ # CONFIG_ZSMALLOC are already enabled in e70q10_defconfig, so no kernel change
+-- 
+2.53.0
+
