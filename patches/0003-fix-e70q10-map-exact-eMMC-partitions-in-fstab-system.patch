@@ -1,7 +1,7 @@
 From 6a64d37ee001107b2f4cf30c16ebdbd267804c7c Mon Sep 17 00:00:00 2001
 From: orakhada <orakhada@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 20:12:41 +0900
-Subject: [PATCH 3/6] fix(e70q10): map exact eMMC partitions in fstab
+Subject: [PATCH 3/7] fix(e70q10): map exact eMMC partitions in fstab
  (system=p5, vendor=p8, data=p7, cache=p6)
 
 ---

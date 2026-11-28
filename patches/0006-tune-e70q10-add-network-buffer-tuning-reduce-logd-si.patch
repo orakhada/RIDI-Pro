@@ -1,7 +1,7 @@
 From f66462ce174b52806c1c5e6f70d81ee54a9227bf Mon Sep 17 00:00:00 2001
 From: orakhada <orakhada@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 23:06:16 +0900
-Subject: [PATCH 6/6] tune(e70q10): add network buffer tuning, reduce logd size
+Subject: [PATCH 6/7] tune(e70q10): add network buffer tuning, reduce logd size
  to 64K, and extend wifi scan interval to 300s
 
 ---

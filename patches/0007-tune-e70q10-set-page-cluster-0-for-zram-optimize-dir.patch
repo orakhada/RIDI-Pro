@@ -1,0 +1,53 @@
+From cf8bebd37b6e3b8be23b52c7b4e2b7a666da44cd Mon Sep 17 00:00:00 2001
+From: orakhada <orakhada@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 23:14:05 +0900
+Subject: [PATCH 7/7] tune(e70q10): set page-cluster 0 for zram, optimize dirty
+ ratio, improve cpu hispeed delay, and adjust dalvik concurrent GC
+
+---
+ e70q10_reference.mk | 3 ++-
+ init.E70Q10.rc      | 7 +++++--
+ 2 files changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/e70q10_reference.mk b/e70q10_reference.mk
+index 1153b31..2fe4f5c 100644
+--- a/e70q10_reference.mk
++++ b/e70q10_reference.mk
+@@ -107,7 +107,8 @@ PRODUCT_PROPERTY_OVERRIDES += \
+     dalvik.vm.heapstartsize=8m \
+     dalvik.vm.heapgrowthlimit=96m \
+     dalvik.vm.heapsize=192m \
+-    dalvik.vm.heaptargetutilization=0.75 \
++    dalvik.vm.heaptargetutilization=0.70 \
++    dalvik.vm.heapconcurrentstart=2m \
+     dalvik.vm.heapminfree=512k \
+     dalvik.vm.heapmaxfree=4m \
+     ro.logd.size=64K \
+diff --git a/init.E70Q10.rc b/init.E70Q10.rc
+index 5f53c4f..e7387d3 100644
+--- a/init.E70Q10.rc
++++ b/init.E70Q10.rc
+@@ -80,8 +80,8 @@ on boot
+     # Times are microseconds. Defaults kept: 20 ms evaluation and above-hispeed
+     # delay, 80 ms hold after a raise.
+     write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000
+-    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay 20000
+-    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 80000
++    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "20000 996000:40000"
++    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 100000
+     # Reading pages back from the SD card is a large part of app launch on this
+     # device, so iowait must count as busy or the governor idles through it.
+     write /sys/devices/system/cpu/cpufreq/interactive/io_is_busy 1
+@@ -93,6 +93,9 @@ on boot
+     # Virtual Memory, Cache, and LMK tuning (optimized for 512MB ZRAM + 1GB RAM)
+     write /proc/sys/vm/swappiness 80
+     write /proc/sys/vm/vfs_cache_pressure 60
++    write /proc/sys/vm/page-cluster 0
++    write /proc/sys/vm/dirty_background_ratio 5
++    write /proc/sys/vm/dirty_ratio 10
+     write /sys/module/lowmemorykiller/parameters/minfree "8192,10240,12288,14336,16384,20480"
+ 
+     # Network buffer and TCP tuning for reliable e-book downloads
+-- 
+2.53.0
+

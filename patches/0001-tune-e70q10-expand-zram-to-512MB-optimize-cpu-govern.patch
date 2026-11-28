@@ -1,7 +1,7 @@
 From a5430e1496b91d09b57e3ec23d317a13a28bc165 Mon Sep 17 00:00:00 2001
 From: orakhada <orakhada@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 19:15:53 +0900
-Subject: [PATCH 1/6] tune(e70q10): expand zram to 512MB, optimize cpu
+Subject: [PATCH 1/7] tune(e70q10): expand zram to 512MB, optimize cpu
  governor, set deadline scheduler and stop bloat services
 
 ---
