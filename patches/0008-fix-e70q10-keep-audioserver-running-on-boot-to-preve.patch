@@ -1,0 +1,29 @@
+From c1a46e0a9442af3ef1b0bb83ada7eeafef59421b Mon Sep 17 00:00:00 2001
+From: orakhada <orakhada@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 23:37:04 +0900
+Subject: [PATCH] fix(e70q10): keep audioserver running on boot to prevent
+ audio service spinlock
+
+---
+ init.E70Q10.rc | 4 +---
+ 1 file changed, 1 insertion(+), 3 deletions(-)
+
+diff --git a/init.E70Q10.rc b/init.E70Q10.rc
+index e7387d3..a15cd8a 100644
+--- a/init.E70Q10.rc
++++ b/init.E70Q10.rc
+@@ -112,10 +112,8 @@ on late-resume
+ 
+ on property:sys.boot_completed=1
+     start e70q10_eink_defaults
+-    # Clean up non-existent hardware services on E70Q10
++    # Clean up non-existent hardware services on E70Q10 (keep audioserver running to prevent AudioPolicy spinlock)
+     stop cameraserver
+-    stop audioserver
+-    stop audio-hal-2-0
+     stop drm
+     stop mediadrm
+ 
+-- 
+2.53.0
+
