@@ -1,7 +1,7 @@
 From c04592bed12559b3e85867a9027481b37f1c6914 Mon Sep 17 00:00:00 2001
 From: orakhada <orakhada@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 20:16:53 +0900
-Subject: [PATCH 4/5] fix(e70q10): remove mmcblk1 sysfs queue tuning from
+Subject: [PATCH 4/6] fix(e70q10): remove mmcblk1 sysfs queue tuning from
  init.E70Q10.rc
 
 ---

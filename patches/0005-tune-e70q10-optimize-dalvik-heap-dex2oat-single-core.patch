@@ -1,7 +1,7 @@
 From 216092a384d883d2a29c3ebcba025bcc6dc99f09 Mon Sep 17 00:00:00 2001
 From: orakhada <orakhada@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 20:29:15 +0900
-Subject: [PATCH 5/5] tune(e70q10): optimize dalvik heap & dex2oat single-core
+Subject: [PATCH 5/6] tune(e70q10): optimize dalvik heap & dex2oat single-core
  threads, add early-suspend cpu lock, adjust LMK minfree
 
 ---

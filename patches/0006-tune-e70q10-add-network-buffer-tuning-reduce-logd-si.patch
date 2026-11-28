@@ -1,0 +1,45 @@
+From f66462ce174b52806c1c5e6f70d81ee54a9227bf Mon Sep 17 00:00:00 2001
+From: orakhada <orakhada@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 23:06:16 +0900
+Subject: [PATCH 6/6] tune(e70q10): add network buffer tuning, reduce logd size
+ to 64K, and extend wifi scan interval to 300s
+
+---
+ e70q10_reference.mk | 5 ++++-
+ init.E70Q10.rc      | 4 ++++
+ 2 files changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/e70q10_reference.mk b/e70q10_reference.mk
+index da989b8..1153b31 100644
+--- a/e70q10_reference.mk
++++ b/e70q10_reference.mk
+@@ -109,7 +109,10 @@ PRODUCT_PROPERTY_OVERRIDES += \
+     dalvik.vm.heapsize=192m \
+     dalvik.vm.heaptargetutilization=0.75 \
+     dalvik.vm.heapminfree=512k \
+-    dalvik.vm.heapmaxfree=4m
++    dalvik.vm.heapmaxfree=4m \
++    ro.logd.size=64K \
++    ro.logd.size.crash=64K \
++    wifi.supplicant_scan_interval=300
+ 
+ ifeq ($(E70Q10_GRAPHICS_BACKEND),mesa)
+ PRODUCT_PROPERTY_OVERRIDES += ro.opengles.version=131072
+diff --git a/init.E70Q10.rc b/init.E70Q10.rc
+index fe3ae0c..5f53c4f 100644
+--- a/init.E70Q10.rc
++++ b/init.E70Q10.rc
+@@ -95,6 +95,10 @@ on boot
+     write /proc/sys/vm/vfs_cache_pressure 60
+     write /sys/module/lowmemorykiller/parameters/minfree "8192,10240,12288,14336,16384,20480"
+ 
++    # Network buffer and TCP tuning for reliable e-book downloads
++    write /proc/sys/net/core/rmem_max 1048576
++    write /proc/sys/net/core/wmem_max 1048576
++
+ on early-suspend
+     # Lock CPU to lowest OPP (396MHz) on screen off to maximize standby battery
+     write /sys/devices/system/cpu/cpufreq/scaling_max_freq 396000
+-- 
+2.53.0
+

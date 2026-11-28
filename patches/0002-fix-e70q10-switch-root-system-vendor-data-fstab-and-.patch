@@ -1,7 +1,7 @@
 From a77215f4277de4751c5943b6fe6203045fc24fc5 Mon Sep 17 00:00:00 2001
 From: orakhada <orakhada@users.noreply.github.com>
 Date: Sat, 28 Nov 2026 20:07:52 +0900
-Subject: [PATCH 2/5] fix(e70q10): switch root/system/vendor/data fstab and
+Subject: [PATCH 2/6] fix(e70q10): switch root/system/vendor/data fstab and
  early-init wait from mmcblk1 to mmcblk0
 
 ---
