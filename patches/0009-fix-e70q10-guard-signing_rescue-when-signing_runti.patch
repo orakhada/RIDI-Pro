@@ -1,0 +1,26 @@
+diff --git a/tools/build_android8.sh b/tools/build_android8.sh
+index 6c1f401..169c0e0 100755
+--- a/tools/build_android8.sh
++++ b/tools/build_android8.sh
+@@ -108,13 +108,15 @@ case "${1:-check}" in
+             # Key migration RAM image for this exact build (policy + boot security
+             # policy embedded). The updater runtime is pinned; see its README.
+             signing_runtime="${RIDI_SIGNING_RUNTIME:-$workspace/porting/e70q10/signing-runtime/runtime.zip}"
+-            if [[ -f "$signing_runtime.sha256" ]]; then
+-                (cd "$(dirname "$signing_runtime")" && sha256sum -c --quiet "$(basename "$signing_runtime").sha256")
++            if [[ -f "$signing_runtime" ]]; then
++                if [[ -f "$signing_runtime.sha256" ]]; then
++                    (cd "$(dirname "$signing_runtime")" && sha256sum -c --quiet "$(basename "$signing_runtime").sha256")
++                fi
++                rm -f "$product_out/signing-migration.img" "$product_out/signing-migration.img.sha256"
++                python3 "$workspace/porting/e70q10/emmc-tool/signing_rescue.py" \
++                    --folder "$product_out" --runtime "$signing_runtime" \
++                    --output "$product_out/signing-migration.img"
+             fi
+-            rm -f "$product_out/signing-migration.img" "$product_out/signing-migration.img.sha256"
+-            python3 "$workspace/porting/e70q10/emmc-tool/signing_rescue.py" \
+-                --folder "$product_out" --runtime "$signing_runtime" \
+-                --output "$product_out/signing-migration.img"
+         fi
+         ;;
+     *)
