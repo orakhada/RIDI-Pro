@@ -30,7 +30,7 @@ def execute(name, command, env=None, expected=None):
 
 check('platform', sys.platform == 'linux' and platform.machine() == 'x86_64', 'Linux x86-64 required for Android/WebView host tools')
 release = platform.freedesktop_os_release() if sys.platform == 'linux' else {}
-check('host OS', (release.get('ID'), release.get('VERSION_ID')) == ('ubuntu', '24.04'), 'Documented host: Ubuntu 24.04 amd64; other distributions need their own dependency mapping')
+check('host OS', (release.get('ID'), release.get('VERSION_ID')) in (('ubuntu', '24.04'), ('ubuntu', '26.04')), 'Documented host: Ubuntu 24.04/26.04 amd64; other distributions need their own dependency mapping')
 check('Python 3', sys.version_info >= (3, 10), sys.version.split()[0])
 check('workspace path', not any(c.isspace() for c in str(workspace)), 'Use a workspace path without whitespace')
 parent = workspace
