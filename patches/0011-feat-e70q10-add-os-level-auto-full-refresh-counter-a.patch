@@ -1024,11 +1024,153 @@ index 0000000..ee3dd4e
 +        overridePendingTransition(0, 0);
 +    }
 +}
+diff --git a/packages/inputmethods/LatinIME/java/Android.mk b/packages/inputmethods/LatinIME/java/Android.mk
+index e4fd829..2ff76b4 100644
+--- a/packages/inputmethods/LatinIME/java/Android.mk
++++ b/packages/inputmethods/LatinIME/java/Android.mk
+@@ -26,6 +26,6 @@ LOCAL_MANIFEST_FILE := lite/AndroidManifest.xml
+ LOCAL_PACKAGE_NAME := LatinIME
+ LOCAL_CERTIFICATE := shared
+ LOCAL_USE_AAPT2 := true
+-LOCAL_SDK_VERSION := current
++# LOCAL_SDK_VERSION := current
+ 
+ include $(BUILD_PACKAGE)
+diff --git a/packages/inputmethods/LatinIME/java/lite/res/drawable/key_background.xml b/packages/inputmethods/LatinIME/java/lite/res/drawable/key_background.xml
+index 4d902bc..66a9837 100644
+--- a/packages/inputmethods/LatinIME/java/lite/res/drawable/key_background.xml
++++ b/packages/inputmethods/LatinIME/java/lite/res/drawable/key_background.xml
+@@ -3,15 +3,15 @@
+     <item android:state_pressed="true">
+         <shape android:shape="rectangle">
+             <solid android:color="@color/key_background_pressed" />
+-            <stroke android:width="1dp" android:color="@color/key_border" />
+-            <corners android:radius="2dp" />
++            <stroke android:width="2dp" android:color="@color/key_border" />
++            <corners android:radius="3dp" />
+         </shape>
+     </item>
+     <item>
+         <shape android:shape="rectangle">
+             <solid android:color="@color/key_background" />
+-            <stroke android:width="1dp" android:color="@color/key_border" />
+-            <corners android:radius="2dp" />
++            <stroke android:width="1.5dp" android:color="@color/key_border" />
++            <corners android:radius="3dp" />
+         </shape>
+     </item>
+ </selector>
+diff --git a/packages/inputmethods/LatinIME/java/lite/res/values/config.xml b/packages/inputmethods/LatinIME/java/lite/res/values/config.xml
+index 7f0dff1..4f796d3 100644
+--- a/packages/inputmethods/LatinIME/java/lite/res/values/config.xml
++++ b/packages/inputmethods/LatinIME/java/lite/res/values/config.xml
+@@ -1,11 +1,11 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <string name="ime_name">한글 기본 입력기</string>
+-    <color name="key_text">#FF111111</color>
+-    <color name="keyboard_background">#FFF2F2F2</color>
++    <color name="key_text">#FF000000</color>
++    <color name="keyboard_background">#FFE0E0E0</color>
+     <color name="key_background">#FFFFFFFF</color>
+-    <color name="key_background_pressed">#FFD0D0D0</color>
+-    <color name="key_border">#FF777777</color>
++    <color name="key_background_pressed">#FF999999</color>
++    <color name="key_border">#FF222222</color>
+     <dimen name="key_text_size">20sp</dimen>
+     <dimen name="key_label_text_size">17sp</dimen>
+ </resources>
+diff --git a/packages/inputmethods/LatinIME/java/lite/src/com/android/inputmethod/latin/LatinIME.java b/packages/inputmethods/LatinIME/java/lite/src/com/android/inputmethod/latin/LatinIME.java
+index 95d735b..8bdbda9 100644
+--- a/packages/inputmethods/LatinIME/java/lite/src/com/android/inputmethod/latin/LatinIME.java
++++ b/packages/inputmethods/LatinIME/java/lite/src/com/android/inputmethod/latin/LatinIME.java
+@@ -8,6 +8,7 @@ import android.inputmethodservice.InputMethodService;
+ import android.inputmethodservice.Keyboard;
+ import android.inputmethodservice.KeyboardView;
+ import android.os.SystemClock;
++import android.os.Vibrator;
+ import android.text.InputType;
+ import android.view.KeyEvent;
+ import android.view.LayoutInflater;
+@@ -37,6 +38,7 @@ public final class LatinIME extends InputMethodService
+ 
+     private final KoreanAutomata mKoreanAutomata = new KoreanAutomata();
+ 
++    private Vibrator mVibrator;
+     private KeyboardView mKeyboardView;
+     private Keyboard mKoreanKeyboard;
+     private Keyboard mQwertyKeyboard;
+@@ -62,9 +64,14 @@ public final class LatinIME extends InputMethodService
+     @Override
+     public View onCreateInputView() {
+         ensureKeyboards();
++        if (mVibrator == null) {
++            mVibrator = (Vibrator) getSystemService(VIBRATOR_SERVICE);
++        }
+         mKeyboardView = (KeyboardView) LayoutInflater.from(this).inflate(R.layout.input, null);
+         mKeyboardView.setOnKeyboardActionListener(this);
+         mKeyboardView.setPreviewEnabled(false);
++        mKeyboardView.setDefaultUpdateMode(
++                View.EINK_WAVEFORM_MODE_A2 | View.EINK_UPDATE_MODE_PARTIAL | View.EINK_WAIT_MODE_NOWAIT);
+         showKeyboard();
+         return mKeyboardView;
+     }
+@@ -489,7 +496,14 @@ public final class LatinIME extends InputMethodService
+     @Override public void onText(final CharSequence text) {
+         if (text != null) commitText(text.toString());
+     }
+-    @Override public void onPress(final int primaryCode) { }
++    @Override public void onPress(final int primaryCode) {
++        if (mVibrator != null) {
++            try {
++                mVibrator.vibrate(15);
++            } catch (Exception ignored) {
++            }
++        }
++    }
+     @Override public void onRelease(final int primaryCode) { }
+     @Override public void swipeLeft() { moveCursor(-1); }
+     @Override public void swipeRight() { moveCursor(1); }
 diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..5bc6d08 100644
+index ed65de8..036cde3 100644
 --- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 +++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-@@ -1462,7 +1462,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1155,10 +1155,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+             (policy_full && policy_app);
+     bool full_refresh = panel_cleanup;
+     /*
+-     * Only an explicit physical cleanup or WAIT request waits. Ordinary
+-     * window redraws do not serialize SurfaceFlinger behind every waveform.
++     * Only an explicit physical cleanup with explicit WAIT request waits. Ordinary
++     * window redraws and asynchronous cleanups do not serialize SurfaceFlinger.
+      */
+-    bool wait_for_complete = (panel_cleanup || (policy_wait && policy_app)) &&
++    bool wait_for_complete = (policy_wait && policy_app) &&
+             !sleep_request;
+     const bool explicit_damage = ctx->epdc_damage_valid;
+     const bool explicit_no_damage = ctx->epdc_damage_none;
+@@ -1411,7 +1411,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+         full_refresh = true;
+     }
+ 
+-    /* A real cleanup is always one GC16 update over the entire glass. */
++    /* A real cleanup is always one full refresh over the entire glass.
++     * We don't block SurfaceFlinger with wait_for_complete on asynchronous cleanups,
++     * so that animations and subsequent frame presents do not serialize behind the 800ms panel wait.
++     */
+     if (panel_cleanup) {
+         regions[0].left = 0;
+         regions[0].top = 0;
+@@ -1421,7 +1424,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+         /* A failed ioctl must leave the next post on the same cleanup path. */
+         ctx->epdc_shadow_valid = false;
+         full_refresh = true;
+-        wait_for_complete = true;
++        wait_for_complete = (policy_wait && policy_app);
+     }
+ 
+     /*
+@@ -1462,7 +1465,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       */
      int waveform;
      if (panel_cleanup) {
