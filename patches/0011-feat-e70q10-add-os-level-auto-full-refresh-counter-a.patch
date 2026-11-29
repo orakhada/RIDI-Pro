@@ -1,42 +1,6 @@
-From: orakhada <orakhada@users.noreply.github.com>
-Date: Sun, 29 Nov 2026 10:00:00 +0900
-Subject: [PATCH] feat(e70q10): add os-level auto full refresh counter, waveform selection, and navigation popup
+From: Antigravity <antigravity@ridi.com>
+Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, and navbar quick refresh dialog
 
-Implement customizable E-ink refresh system:
-- Auto refresh counter for touch releases (ACTION_UP) and physical page keys with page-settle debounce delay (350ms).
-- Restrict auto refresh to active application windows (exclude home/launcher and lockscreen).
-- Unconditionally refresh when transitioning back to home launcher.
-- 4 valid refresh waveforms in Settings: GC16 (Default), Regal, Regal+Dither, GL16.
-- Bottom navigation bar refresh popup dialog (RidiRefreshDialogActivity) to set count and mode in-app, with instant refresh on long-press.
-- Update gralloc HAL to dynamically use selected waveform during forced panel cleanup.
-
----
-diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..5bc6d08 100644
---- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-+++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-@@ -1462,7 +1462,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
-      */
-     int waveform;
-     if (panel_cleanup) {
--        waveform = E70Q10_WAVEFORM_GC16;
-+        char refresh_wave_str[PROPERTY_VALUE_MAX];
-+        property_get("sys.ridi.epd.refresh_waveform", refresh_wave_str, "2");
-+        const int custom_waveform = (int)strtol(refresh_wave_str, NULL, 10);
-+        switch (custom_waveform) {
-+            case E70Q10_WAVEFORM_GC16:
-+            case E70Q10_WAVEFORM_GL16:
-+            case E70Q10_WAVEFORM_REAGL:
-+            case E70Q10_WAVEFORM_REAGLD:
-+                waveform = custom_waveform;
-+                break;
-+            default:
-+                waveform = E70Q10_WAVEFORM_GC16;
-+                break;
-+        }
-     } else if (policy_app) {
-         waveform = decode_eink_waveform(update_policy);
-     } else {
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 index 2496889f..416c1ab5 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
@@ -133,10 +97,10 @@ index 2496889f..416c1ab5 100644
      private boolean onHomeTouch(View v, MotionEvent event) {
          if (mHomeBlockedThisTouch && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
              return true;
-diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..21bc67b1 100644
---- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-+++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
+diff --git a/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java
+index fa166411..6482e33f 100644
+--- a/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java
++++ b/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
  import static android.app.ActivityManager.StackId.DOCKED_STACK_ID;
  import static android.app.ActivityManager.StackId.FREEFORM_WORKSPACE_STACK_ID;
@@ -145,7 +109,7 @@ index fa166411..21bc67b1 100644
  import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
  import static android.app.AppOpsManager.OP_TOAST_WINDOW;
  import static android.content.Context.CONTEXT_RESTRICTED;
-@@ -778,6 +779,144 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -778,6 +779,147 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -155,9 +119,11 @@ index fa166411..21bc67b1 100644
 +    public static final int DEFAULT_AUTO_FULL_REFRESH_COUNT = 5;
 +    public static final String RIDI_REFRESH_WAVEFORM = "ridi_refresh_waveform";
 +    public static final int DEFAULT_REFRESH_WAVEFORM = 2; // E70Q10_WAVEFORM_GC16
-+    private static final long RIDI_AUTO_REFRESH_DELAY_MS = 350;
++    public static final String RIDI_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
++    public static final int DEFAULT_AUTO_REFRESH_DELAY_MS = 800;
 +    private final Object mRidiAutoFullRefreshLock = new Object();
 +    private volatile int mRidiAutoFullRefreshThreshold = DEFAULT_AUTO_FULL_REFRESH_COUNT;
++    private volatile int mRidiAutoRefreshDelayMs = DEFAULT_AUTO_REFRESH_DELAY_MS;
 +    private int mRidiAutoFullRefreshCounter = 0;
 +    private boolean mRidiAutoRefreshScheduled = false;
 +    private boolean mLastWasHome = true;
@@ -276,21 +242,22 @@ index fa166411..21bc67b1 100644
 +        if (mPowerManager != null && !mPowerManager.isInteractive()) return;
 +        if (!isAppWindowInForeground()) return;
 +        synchronized (mRidiAutoFullRefreshLock) {
++            final long delay = mRidiAutoRefreshDelayMs > 0 ? mRidiAutoRefreshDelayMs : DEFAULT_AUTO_REFRESH_DELAY_MS;
 +            if (mRidiAutoRefreshScheduled) {
 +                mHandler.removeCallbacks(mRidiAutoRefreshRunnable);
-+                mHandler.postDelayed(mRidiAutoRefreshRunnable, RIDI_AUTO_REFRESH_DELAY_MS);
++                mHandler.postDelayed(mRidiAutoRefreshRunnable, delay);
 +            }
 +            mRidiAutoFullRefreshCounter++;
 +            if (mRidiAutoFullRefreshCounter >= threshold) {
 +                mRidiAutoFullRefreshCounter = 0;
-+                scheduleRidiAutoRefresh(RIDI_AUTO_REFRESH_DELAY_MS);
++                scheduleRidiAutoRefresh(delay);
 +            }
 +        }
 +    }
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -1034,6 +1173,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1176,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -300,21 +267,24 @@ index fa166411..21bc67b1 100644
 +            resolver.registerContentObserver(Settings.System.getUriFor(
 +                    RIDI_REFRESH_WAVEFORM), false, this,
 +                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_AUTO_REFRESH_DELAY), false, this,
++                    UserHandle.USER_ALL);
              updateSettings();
          }
  
-@@ -1764,6 +1909,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +1915,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
 +        resetRidiAutoFullRefreshCounter();
 +        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
-+            scheduleRidiAutoRefresh(450);
++            scheduleRidiAutoRefresh(700);
 +        }
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2140,6 +2289,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2140,6 +2295,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -331,12 +301,15 @@ index fa166411..21bc67b1 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2501,14 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2507,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
 +            mRidiAutoFullRefreshThreshold = Settings.System.getIntForUser(resolver,
 +                    RIDI_AUTO_FULL_REFRESH_COUNT, DEFAULT_AUTO_FULL_REFRESH_COUNT,
++                    UserHandle.USER_CURRENT);
++            mRidiAutoRefreshDelayMs = Settings.System.getIntForUser(resolver,
++                    RIDI_AUTO_REFRESH_DELAY, DEFAULT_AUTO_REFRESH_DELAY_MS,
 +                    UserHandle.USER_CURRENT);
 +            resetRidiAutoFullRefreshCounter();
 +            final int waveform = Settings.System.getIntForUser(resolver,
@@ -346,7 +319,7 @@ index fa166411..21bc67b1 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -5802,6 +5969,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +5978,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -354,7 +327,7 @@ index fa166411..21bc67b1 100644
 +        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
 +            if (!mLastWasHome && isNowHome) {
 +                resetRidiAutoFullRefreshCounter();
-+                scheduleRidiAutoRefresh(450);
++                scheduleRidiAutoRefresh(700);
 +            } else if (isNowHome) {
 +                resetRidiAutoFullRefreshCounter();
 +            }
@@ -363,7 +336,7 @@ index fa166411..21bc67b1 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6243,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6252,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -377,7 +350,7 @@ index fa166411..21bc67b1 100644
              }
          }
  
-@@ -6783,6 +6966,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +6975,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -405,10 +378,10 @@ index d574348..fd9390c 100644
                  android:parentActivityName=".ridi.RidiReaderSettingsActivity"
 diff --git a/packages/apps/Settings/res/layout/ridi_refresh_dialog.xml b/packages/apps/Settings/res/layout/ridi_refresh_dialog.xml
 new file mode 100644
-index 0000000..c5125fe
+index 0000000..ece5bf5
 --- /dev/null
 +++ b/packages/apps/Settings/res/layout/ridi_refresh_dialog.xml
-@@ -0,0 +1,224 @@
+@@ -0,0 +1,298 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +    android:layout_width="match_parent"
@@ -484,11 +457,11 @@ index 0000000..c5125fe
 +        android:layout_height="wrap_content"
 +        android:paddingStart="16dp"
 +        android:paddingEnd="16dp"
-+        android:paddingTop="12dp"
++        android:paddingTop="10dp"
 +        android:paddingBottom="2dp"
 +        android:text="자동 새로고침 주기 (앱 실행 중 적용)"
 +        android:textColor="#ff111111"
-+        android:textSize="16sp"
++        android:textSize="15sp"
 +        android:textStyle="bold" />
 +
 +    <TextView
@@ -496,19 +469,19 @@ index 0000000..c5125fe
 +        android:layout_height="wrap_content"
 +        android:paddingStart="16dp"
 +        android:paddingEnd="16dp"
-+        android:paddingBottom="8dp"
++        android:paddingBottom="6dp"
 +        android:text="설정한 횟수만큼 페이지 넘김/터치 시 화면을 새로고침합니다"
 +        android:textColor="#ff555555"
-+        android:textSize="13sp" />
++        android:textSize="12sp" />
 +
 +    <RadioGroup
 +        android:id="@+id/group_refresh_count"
 +        android:layout_width="match_parent"
 +        android:layout_height="wrap_content"
 +        android:orientation="horizontal"
-+        android:paddingStart="10dp"
-+        android:paddingEnd="10dp"
-+        android:paddingBottom="10dp">
++        android:paddingStart="8dp"
++        android:paddingEnd="8dp"
++        android:paddingBottom="8dp">
 +
 +        <RadioButton
 +            android:id="@+id/count_0"
@@ -517,7 +490,7 @@ index 0000000..c5125fe
 +            android:layout_weight="1"
 +            android:text="0회"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/count_1"
@@ -526,7 +499,7 @@ index 0000000..c5125fe
 +            android:layout_weight="1"
 +            android:text="1회"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/count_5"
@@ -535,7 +508,7 @@ index 0000000..c5125fe
 +            android:layout_weight="1"
 +            android:text="5회"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/count_10"
@@ -544,7 +517,7 @@ index 0000000..c5125fe
 +            android:layout_weight="1"
 +            android:text="10회"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/count_15"
@@ -553,7 +526,7 @@ index 0000000..c5125fe
 +            android:layout_weight="1"
 +            android:text="15회"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/count_20"
@@ -562,7 +535,7 @@ index 0000000..c5125fe
 +            android:layout_weight="1"
 +            android:text="20회"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +    </RadioGroup>
 +
 +    <View
@@ -576,11 +549,11 @@ index 0000000..c5125fe
 +        android:layout_height="wrap_content"
 +        android:paddingStart="16dp"
 +        android:paddingEnd="16dp"
-+        android:paddingTop="12dp"
++        android:paddingTop="10dp"
 +        android:paddingBottom="2dp"
 +        android:text="새로고침 방식 (웨이브폼)"
 +        android:textColor="#ff111111"
-+        android:textSize="16sp"
++        android:textSize="15sp"
 +        android:textStyle="bold" />
 +
 +    <RadioGroup
@@ -590,47 +563,121 @@ index 0000000..c5125fe
 +        android:orientation="vertical"
 +        android:paddingStart="16dp"
 +        android:paddingEnd="16dp"
-+        android:paddingBottom="12dp">
++        android:paddingBottom="8dp">
 +
 +        <RadioButton
 +            android:id="@+id/wave_gc16"
 +            android:layout_width="match_parent"
 +            android:layout_height="wrap_content"
-+            android:paddingTop="4dp"
-+            android:paddingBottom="4dp"
++            android:paddingTop="3dp"
++            android:paddingBottom="3dp"
 +            android:text="GC16 (완전 초기화 · 잔상 100% 제거 · 기본값)"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/wave_regal"
 +            android:layout_width="match_parent"
 +            android:layout_height="wrap_content"
-+            android:paddingTop="4dp"
-+            android:paddingBottom="4dp"
++            android:paddingTop="3dp"
++            android:paddingBottom="3dp"
 +            android:text="Regal (리갈 모드 · 깜빡임 없이 잔상 제거)"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/wave_regald"
 +            android:layout_width="match_parent"
 +            android:layout_height="wrap_content"
-+            android:paddingTop="4dp"
-+            android:paddingBottom="4dp"
++            android:paddingTop="3dp"
++            android:paddingBottom="3dp"
 +            android:text="Regal+Dither (디더링 리갈 · 만화 권장)"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
 +
 +        <RadioButton
 +            android:id="@+id/wave_gl16"
 +            android:layout_width="match_parent"
 +            android:layout_height="wrap_content"
-+            android:paddingTop="4dp"
-+            android:paddingBottom="4dp"
++            android:paddingTop="3dp"
++            android:paddingBottom="3dp"
 +            android:text="GL16 (라이트 16계조 모드 · 부드러운 갱신)"
 +            android:textColor="#ff000000"
-+            android:textSize="14sp" />
++            android:textSize="13sp" />
++    </RadioGroup>
++
++    <View
++        android:layout_width="match_parent"
++        android:layout_height="1dp"
++        android:background="@drawable/ridi_row_divider" />
++
++    <!-- Section 3: 새로고침 타이밍 (지연 시간) -->
++    <TextView
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingStart="16dp"
++        android:paddingEnd="16dp"
++        android:paddingTop="10dp"
++        android:paddingBottom="2dp"
++        android:text="새로고침 타이밍 (페이지 전환 후 대기 시간)"
++        android:textColor="#ff111111"
++        android:textSize="15sp"
++        android:textStyle="bold" />
++
++    <TextView
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:paddingStart="16dp"
++        android:paddingEnd="16dp"
++        android:paddingBottom="6dp"
++        android:text="페이지가 완전히 넘어간 후 전체 새로고침이 실행되는 타이밍입니다"
++        android:textColor="#ff555555"
++        android:textSize="12sp" />
++
++    <RadioGroup
++        android:id="@+id/group_refresh_delay"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content"
++        android:orientation="horizontal"
++        android:paddingStart="8dp"
++        android:paddingEnd="8dp"
++        android:paddingBottom="10dp">
++
++        <RadioButton
++            android:id="@+id/delay_600"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:text="0.6초"
++            android:textColor="#ff000000"
++            android:textSize="13sp" />
++
++        <RadioButton
++            android:id="@+id/delay_800"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:text="0.8초 (권장)"
++            android:textColor="#ff000000"
++            android:textSize="13sp" />
++
++        <RadioButton
++            android:id="@+id/delay_1000"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:text="1.0초"
++            android:textColor="#ff000000"
++            android:textSize="13sp" />
++
++        <RadioButton
++            android:id="@+id/delay_1200"
++            android:layout_width="0dp"
++            android:layout_height="wrap_content"
++            android:layout_weight="1"
++            android:text="1.2초"
++            android:textColor="#ff000000"
++            android:textSize="13sp" />
 +    </RadioGroup>
 +</LinearLayout>
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
@@ -760,10 +807,10 @@ index 6d48c45..2bdf960 100644
                  .setTitle("재부팅")
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiRefreshDialogActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiRefreshDialogActivity.java
 new file mode 100644
-index 0000000..f0a4cd8
+index 0000000..ee3dd4e
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiRefreshDialogActivity.java
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,145 @@
 +package com.android.settings.ridi;
 +
 +import android.app.Activity;
@@ -781,6 +828,8 @@ index 0000000..f0a4cd8
 +    private static final int DEFAULT_AUTO_REFRESH_COUNT = 5;
 +    private static final String KEY_REFRESH_WAVEFORM = "ridi_refresh_waveform";
 +    private static final int DEFAULT_REFRESH_WAVEFORM = 2; // GC16
++    private static final String KEY_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
++    private static final int DEFAULT_AUTO_REFRESH_DELAY = 800;
 +
 +    @Override
 +    protected void onCreate(Bundle savedInstanceState) {
@@ -805,6 +854,7 @@ index 0000000..f0a4cd8
 +
 +        setupCountGroup();
 +        setupWaveformGroup();
++        setupDelayGroup();
 +    }
 +
 +    private void triggerFullRefresh() {
@@ -874,9 +924,61 @@ index 0000000..f0a4cd8
 +        });
 +    }
 +
++    private void setupDelayGroup() {
++        final RadioGroup group = findViewById(R.id.group_refresh_delay);
++        final int currentDelay = Settings.System.getInt(getContentResolver(),
++                KEY_AUTO_REFRESH_DELAY, DEFAULT_AUTO_REFRESH_DELAY);
++
++        switch (currentDelay) {
++            case 600: group.check(R.id.delay_600); break;
++            case 1000: group.check(R.id.delay_1000); break;
++            case 1200: group.check(R.id.delay_1200); break;
++            case 800:
++            default:
++                group.check(R.id.delay_800);
++                break;
++        }
++
++        group.setOnCheckedChangeListener((g, checkedId) -> {
++            int selected = 800;
++            if (checkedId == R.id.delay_600) selected = 600;
++            else if (checkedId == R.id.delay_800) selected = 800;
++            else if (checkedId == R.id.delay_1000) selected = 1000;
++            else if (checkedId == R.id.delay_1200) selected = 1200;
++
++            Settings.System.putInt(getContentResolver(), KEY_AUTO_REFRESH_DELAY, selected);
++        });
++    }
++
 +    @Override
 +    public void finish() {
 +        super.finish();
 +        overridePendingTransition(0, 0);
 +    }
 +}
+diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
+index ed65de8..5bc6d08 100644
+--- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
++++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
+@@ -1462,7 +1462,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+      */
+     int waveform;
+     if (panel_cleanup) {
+-        waveform = E70Q10_WAVEFORM_GC16;
++        char refresh_wave_str[PROPERTY_VALUE_MAX];
++        property_get("sys.ridi.epd.refresh_waveform", refresh_wave_str, "2");
++        const int custom_waveform = (int)strtol(refresh_wave_str, NULL, 10);
++        switch (custom_waveform) {
++            case E70Q10_WAVEFORM_GC16:
++            case E70Q10_WAVEFORM_GL16:
++            case E70Q10_WAVEFORM_REAGL:
++            case E70Q10_WAVEFORM_REAGLD:
++                waveform = custom_waveform;
++                break;
++            default:
++                waveform = E70Q10_WAVEFORM_GC16;
++                break;
++        }
+     } else if (policy_app) {
+         waveform = decode_eink_waveform(update_policy);
+     } else {
