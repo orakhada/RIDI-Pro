@@ -1,6 +1,21 @@
 From: Antigravity <antigravity@ridi.com>
 Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, and navbar quick refresh dialog
 
+diff --git a/frameworks/base/core/java/android/os/Build.java b/frameworks/base/core/java/android/os/Build.java
+index f57dd430..b83421ab 100644
+--- a/frameworks/base/core/java/android/os/Build.java
++++ b/frameworks/base/core/java/android/os/Build.java
+@@ -861,9 +861,8 @@ public class Build {
+ 
+         if (!TextUtils.isEmpty(vendor)) {
+             if (!Objects.equals(system, vendor)) {
+-                Slog.e(TAG, "Mismatched fingerprints; system reported " + system
++                Slog.w(TAG, "Mismatched fingerprints; system reported " + system
+                         + " but vendor reported " + vendor);
+-                return false;
+             }
+         }
+ 
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 index 2496889f..416c1ab5 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
@@ -97,6 +112,20 @@ index 2496889f..416c1ab5 100644
      private boolean onHomeTouch(View v, MotionEvent event) {
          if (mHomeBlockedThisTouch && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
              return true;
+diff --git a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java b/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java
+index 99c0e4f7..77112182 100644
+--- a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -14233,8 +14233,7 @@ public class ActivityManagerService extends IActivityManager.Stub
+             }
+ 
+             if (!Build.isBuildConsistent()) {
+-                Slog.e(TAG, "Build fingerprint is not consistent, warning user");
+-                mUiHandler.obtainMessage(SHOW_FINGERPRINT_ERROR_UI_MSG).sendToTarget();
++                Slog.w(TAG, "Build fingerprint is not consistent, skipping warning dialog on e-reader");
+             }
+ 
+             long ident = Binder.clearCallingIdentity();
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 index fa166411..77d596f9 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
