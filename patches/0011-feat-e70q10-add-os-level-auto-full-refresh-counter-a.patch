@@ -97,10 +97,10 @@ index 2496889f..416c1ab5 100644
      private boolean onHomeTouch(View v, MotionEvent event) {
          if (mHomeBlockedThisTouch && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
              return true;
-diff --git a/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java
-index fa166411..6482e33f 100644
---- a/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java
-+++ b/frameworks/base/services/core/java/frameworks/base/com/android/server/policy/PhoneWindowManager.java
+diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index fa166411..77d596f9 100644
+--- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
  import static android.app.ActivityManager.StackId.DOCKED_STACK_ID;
  import static android.app.ActivityManager.StackId.FREEFORM_WORKSPACE_STACK_ID;
@@ -109,7 +109,7 @@ index fa166411..6482e33f 100644
  import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
  import static android.app.AppOpsManager.OP_TOAST_WINDOW;
  import static android.content.Context.CONTEXT_RESTRICTED;
-@@ -778,6 +779,147 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -778,6 +779,152 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -210,6 +210,11 @@ index fa166411..6482e33f 100644
 +            synchronized (mRidiAutoFullRefreshLock) {
 +                mRidiAutoRefreshScheduled = false;
 +            }
++            final WindowState win = mFocusedWindow != null ? mFocusedWindow : mTopFullscreenOpaqueWindowState;
++            if (win != null && win.isAnimatingLw()) {
++                scheduleRidiAutoRefresh(200);
++                return;
++            }
 +            requestRidiPageRefresh();
 +        }
 +    };
@@ -257,7 +262,7 @@ index fa166411..6482e33f 100644
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -1034,6 +1176,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1181,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -273,7 +278,7 @@ index fa166411..6482e33f 100644
              updateSettings();
          }
  
-@@ -1764,6 +1915,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +1920,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
@@ -284,7 +289,7 @@ index fa166411..6482e33f 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2140,6 +2295,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2140,6 +2300,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -301,7 +306,7 @@ index fa166411..6482e33f 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2507,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2512,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -319,7 +324,7 @@ index fa166411..6482e33f 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -5802,6 +5978,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +5983,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -336,7 +341,7 @@ index fa166411..6482e33f 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6252,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6257,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -350,7 +355,7 @@ index fa166411..6482e33f 100644
              }
          }
  
-@@ -6783,6 +6975,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +6980,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -358,6 +363,19 @@ index fa166411..6482e33f 100644
          mGoingToSleep = true;
          mRequestedOrGoingToSleep = true;
  
+diff --git a/frameworks/base/services/core/java/com/android/server/policy/RidiPageRefreshChord.java b/frameworks/base/services/core/java/com/android/server/policy/RidiPageRefreshChord.java
+index d38678b3..5599c77d 100644
+--- a/frameworks/base/services/core/java/com/android/server/policy/RidiPageRefreshChord.java
++++ b/frameworks/base/services/core/java/com/android/server/policy/RidiPageRefreshChord.java
+@@ -5,7 +5,7 @@ import java.util.ArrayList;
+ /** Tracks the physical page-key chord separately from ordinary paging. */
+ final class RidiPageRefreshChord {
+     static final String SETTING = "ridi_page_key_refresh";
+-    static final long WINDOW_MS = 150;
++    static final long WINDOW_MS = 250;
+     private Press up;
+     private Press down;
+     private boolean latched;
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
 index d574348..fd9390c 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
@@ -681,10 +699,10 @@ index 0000000..ece5bf5
 +    </RadioGroup>
 +</LinearLayout>
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..2bdf960 100644
+index 6d48c45..6b55e27 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -29,6 +29,12 @@ import com.android.settings.R;
+@@ -29,6 +29,15 @@ import com.android.settings.R;
  public class RidiReaderSettingsActivity extends Activity {
      private static final String COVER_SLEEP_PROPERTY = "persist.sys.enable_hallsensor";
      private static final int[] SCREEN_TIMEOUT_MINUTES = {3, 5, 10, 15, 30, 45, 60};
@@ -694,10 +712,13 @@ index 6d48c45..2bdf960 100644
 +    private static final String KEY_REFRESH_WAVEFORM = "ridi_refresh_waveform";
 +    private static final int DEFAULT_REFRESH_WAVEFORM = 2; // GC16
 +    private static final int[] REFRESH_WAVEFORM_VALUES = {2, 4, 5, 3};
++    private static final String KEY_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
++    private static final int DEFAULT_AUTO_REFRESH_DELAY = 800;
++    private static final int[] AUTO_REFRESH_DELAYS = {600, 800, 1000, 1200};
  
      private static final int TAB_DISPLAY = 0;
      private static final int TAB_NETWORK = 1;
-@@ -184,7 +190,11 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -184,7 +193,13 @@ public class RidiReaderSettingsActivity extends Activity {
                          switchItem(R.drawable.ridi_icon_page_buttons,
                                  "페이지 버튼 동시 누름으로 새로고침",
                                  "상·하 버튼을 함께 누르면 화면 전체 갱신",
@@ -706,11 +727,13 @@ index 6d48c45..2bdf960 100644
 +                        item(R.drawable.ridi_icon_refresh, "자동 전체 새로고침",
 +                                autoRefreshSummary(), this::pickAutoRefresh),
 +                        item(R.drawable.ridi_icon_refresh, "새로고침 방식",
-+                                refreshWaveformSummary(), this::pickRefreshWaveform)
++                                refreshWaveformSummary(), this::pickRefreshWaveform),
++                        item(R.drawable.ridi_icon_refresh, "새로고침 타이밍",
++                                autoRefreshDelaySummary(), this::pickAutoRefreshDelay)
                  };
          }
      }
-@@ -375,6 +385,94 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,6 +390,139 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -795,6 +818,51 @@ index 6d48c45..2bdf960 100644
 +                            KEY_REFRESH_WAVEFORM, selectedWaveform);
 +                    SystemProperties.set("sys.ridi.epd.refresh_waveform",
 +                            Integer.toString(selectedWaveform));
++                    dialog.dismiss();
++                    showTab(TAB_DISPLAY);
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private int getAutoRefreshDelay() {
++        return Settings.System.getInt(getContentResolver(),
++                KEY_AUTO_REFRESH_DELAY, DEFAULT_AUTO_REFRESH_DELAY);
++    }
++
++    private String autoRefreshDelaySummary() {
++        final int delay = getAutoRefreshDelay();
++        switch (delay) {
++            case 600: return "0.6초 (빠름)";
++            case 1000: return "1.0초 (여유)";
++            case 1200: return "1.2초 (매우 여유)";
++            case 800:
++            default:
++                return "0.8초 (권장 · 기본값)";
++        }
++    }
++
++    private void pickAutoRefreshDelay() {
++        final String[] labels = {
++                "0.6초 (빠름)",
++                "0.8초 (권장 · 기본값)",
++                "1.0초 (여유)",
++                "1.2초 (매우 여유)"
++        };
++        final int current = getAutoRefreshDelay();
++        int checked = 1;
++        for (int i = 0; i < AUTO_REFRESH_DELAYS.length; i++) {
++            if (AUTO_REFRESH_DELAYS[i] == current) {
++                checked = i;
++                break;
++            }
++        }
++        new AlertDialog.Builder(this)
++                .setTitle("새로고침 타이밍 (페이지 전환 후)")
++                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
++                    final int selectedDelay = AUTO_REFRESH_DELAYS[which];
++                    Settings.System.putInt(getContentResolver(),
++                            KEY_AUTO_REFRESH_DELAY, selectedDelay);
 +                    dialog.dismiss();
 +                    showTab(TAB_DISPLAY);
 +                })
