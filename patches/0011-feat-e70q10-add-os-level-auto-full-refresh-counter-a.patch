@@ -1,0 +1,181 @@
+From: orakhada <orakhada@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 10:00:00 +0900
+Subject: [PATCH] feat(e70q10): add os-level auto full refresh counter and settings UI
+
+Implement automatic full refresh counter for E-ink screen:
+- Count both screen touch releases (ACTION_UP) and physical page turn buttons.
+- Configurable in Settings (0: off, 1, 5: default, 10, 15, 20).
+- Reset counter on chord full refresh or screen sleep.
+
+---
+ .../com/android/server/policy/PhoneWindowManager.java  | 46 ++++++++++++++++++++++
+ .../android/settings/ridi/RidiReaderSettingsActivity.java  | 47 ++++++++++++++++++++++
+ 2 files changed, 93 insertions(+)
+
+diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index fa166411..485e74db 100644
+--- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -779,6 +779,31 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     private boolean mRidiQuickKeyLongPressed;
+     private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
+ 
++    public static final String RIDI_AUTO_FULL_REFRESH_COUNT = "ridi_auto_full_refresh_count";
++    public static final int DEFAULT_AUTO_FULL_REFRESH_COUNT = 5;
++    private final Object mRidiAutoFullRefreshLock = new Object();
++    private volatile int mRidiAutoFullRefreshThreshold = DEFAULT_AUTO_FULL_REFRESH_COUNT;
++    private int mRidiAutoFullRefreshCounter = 0;
++
++    private void resetRidiAutoFullRefreshCounter() {
++        synchronized (mRidiAutoFullRefreshLock) {
++            mRidiAutoFullRefreshCounter = 0;
++        }
++    }
++
++    private void onRidiUserInteraction() {
++        final int threshold = mRidiAutoFullRefreshThreshold;
++        if (threshold <= 0) return;
++        if (mPowerManager != null && !mPowerManager.isInteractive()) return;
++        synchronized (mRidiAutoFullRefreshLock) {
++            mRidiAutoFullRefreshCounter++;
++            if (mRidiAutoFullRefreshCounter >= threshold) {
++                mRidiAutoFullRefreshCounter = 0;
++                requestRidiPageRefresh();
++            }
++        }
++    }
++
+     private boolean isRidiPageKey(KeyEvent event) {
+         final int scan = event.getScanCode();
+         return (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0
+@@ -1034,6 +1059,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             resolver.registerContentObserver(Settings.System.getUriFor(
+                     RidiPageRefreshChord.SETTING), false, this,
+                     UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_AUTO_FULL_REFRESH_COUNT), false, this,
++                    UserHandle.USER_ALL);
+             updateSettings();
+         }
+ 
+@@ -2140,6 +2168,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 });
+         mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
+         mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
++        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            mWindowManagerFuncs.registerPointerEventListener(new PointerEventListener() {
++                @Override
++                public void onPointerEvent(MotionEvent motionEvent) {
++                    if (motionEvent.getActionMasked() == MotionEvent.ACTION_UP) {
++                        onRidiUserInteraction();
++                    }
++                }
++            });
++        }
+ 
+         mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
+         mLongPressVibePattern = getLongIntArray(mContext.getResources(),
+@@ -2342,6 +2380,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
+             mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
+                     RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
++            mRidiAutoFullRefreshThreshold = Settings.System.getIntForUser(resolver,
++                    RIDI_AUTO_FULL_REFRESH_COUNT, DEFAULT_AUTO_FULL_REFRESH_COUNT,
++                    UserHandle.USER_CURRENT);
++            resetRidiAutoFullRefreshCounter();
+             final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
+                     PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
+             if (mRidiNavAlwaysVisible != alwaysVisible) {
+@@ -6066,7 +6108,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
+                     down, event.getRepeatCount(), canceled, event.getDeviceId(),
+                     event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
++                resetRidiAutoFullRefreshCounter();
+                 requestRidiPageRefresh();
++            } else if (down && event.getRepeatCount() == 0 && interactive && !canceled) {
++                onRidiUserInteraction();
+             }
+         }
+ 
+@@ -6783,6 +6828,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     public void startedGoingToSleep(int why) {
+         if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
+ 
++        resetRidiAutoFullRefreshCounter();
+         mGoingToSleep = true;
+         mRequestedOrGoingToSleep = true;
+ 
+diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
+index 6d48c45..e711900 100644
+--- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
++++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
+@@ -29,6 +29,9 @@ import com.android.settings.R;
+ public class RidiReaderSettingsActivity extends Activity {
+     private static final String COVER_SLEEP_PROPERTY = "persist.sys.enable_hallsensor";
+     private static final int[] SCREEN_TIMEOUT_MINUTES = {3, 5, 10, 15, 30, 45, 60};
++    private static final int[] AUTO_REFRESH_COUNTS = {0, 1, 5, 10, 15, 20};
++    private static final String KEY_AUTO_REFRESH_COUNT = "ridi_auto_full_refresh_count";
++    private static final int DEFAULT_AUTO_REFRESH_COUNT = 5;
+ 
+     private static final int TAB_DISPLAY = 0;
+     private static final int TAB_NETWORK = 1;
+@@ -184,7 +187,9 @@ public class RidiReaderSettingsActivity extends Activity {
+                         switchItem(R.drawable.ridi_icon_page_buttons,
+                                 "페이지 버튼 동시 누름으로 새로고침",
+                                 "상·하 버튼을 함께 누르면 화면 전체 갱신",
+-                                isPageKeyRefreshEnabled(), this::togglePageKeyRefresh)
++                                isPageKeyRefreshEnabled(), this::togglePageKeyRefresh),
++                        item(R.drawable.ridi_icon_refresh, "자동 전체 새로고침",
++                                autoRefreshSummary(), this::pickAutoRefresh)
+                 };
+         }
+     }
+@@ -375,6 +380,48 @@ public class RidiReaderSettingsActivity extends Activity {
+         showTab(TAB_DISPLAY);
+     }
+ 
++    private int getAutoRefreshCount() {
++        return Settings.System.getInt(getContentResolver(),
++                KEY_AUTO_REFRESH_COUNT, DEFAULT_AUTO_REFRESH_COUNT);
++    }
++
++    private String autoRefreshSummary() {
++        final int count = getAutoRefreshCount();
++        if (count <= 0) {
++            return "사용 안 함 (0회)";
++        }
++        return count + "회 입력마다 화면 전체 새로고침";
++    }
++
++    private void pickAutoRefresh() {
++        final String[] labels = new String[AUTO_REFRESH_COUNTS.length];
++        final int current = getAutoRefreshCount();
++        int checked = -1;
++        for (int i = 0; i < AUTO_REFRESH_COUNTS.length; i++) {
++            if (AUTO_REFRESH_COUNTS[i] == 0) {
++                labels[i] = "0회 (사용 안 함)";
++            } else if (AUTO_REFRESH_COUNTS[i] == DEFAULT_AUTO_REFRESH_COUNT) {
++                labels[i] = AUTO_REFRESH_COUNTS[i] + "회 (기본값)";
++            } else {
++                labels[i] = AUTO_REFRESH_COUNTS[i] + "회";
++            }
++            if (AUTO_REFRESH_COUNTS[i] == current) {
++                checked = i;
++            }
++        }
++        new AlertDialog.Builder(this)
++                .setTitle("자동 전체 새로고침")
++                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
++                    Settings.System.putInt(getContentResolver(),
++                            KEY_AUTO_REFRESH_COUNT,
++                            AUTO_REFRESH_COUNTS[which]);
++                    dialog.dismiss();
++                    showTab(TAB_DISPLAY);
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
+     private void confirmReboot() {
+         new AlertDialog.Builder(this)
+                 .setTitle("재부팅")
