@@ -4,19 +4,28 @@ Subject: [PATCH] feat(e70q10): add os-level auto full refresh counter and settin
 
 Implement automatic full refresh counter for E-ink screen:
 - Count both screen touch releases (ACTION_UP) and physical page turn buttons.
+- Only count and trigger when regular application windows are in foreground (exclude launcher/home and lockscreen).
 - Configurable in Settings (0: off, 1, 5: default, 10, 15, 20).
-- Reset counter on chord full refresh or screen sleep.
+- Reset counter on chord full refresh, screen sleep, or when returning to home launcher.
 
 ---
- .../com/android/server/policy/PhoneWindowManager.java  | 46 ++++++++++++++++++++++
- .../android/settings/ridi/RidiReaderSettingsActivity.java  | 47 ++++++++++++++++++++++
- 2 files changed, 93 insertions(+)
+ .../com/android/server/policy/PhoneWindowManager.java  | 126 +++++++++++++++++++++
+ .../android/settings/ridi/RidiReaderSettingsActivity.java  |  47 ++++++++
+ 2 files changed, 173 insertions(+)
 
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..485e74db 100644
+index fa166411..c36ffd67 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-@@ -779,6 +779,31 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
+ import static android.app.ActivityManager.StackId.DOCKED_STACK_ID;
+ import static android.app.ActivityManager.StackId.FREEFORM_WORKSPACE_STACK_ID;
+ import static android.app.ActivityManager.StackId.HOME_STACK_ID;
++import static android.app.ActivityManager.StackId.RECENTS_STACK_ID;
+ import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
+ import static android.app.AppOpsManager.OP_TOAST_WINDOW;
+ import static android.content.Context.CONTEXT_RESTRICTED;
+@@ -779,6 +780,108 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
  
@@ -25,6 +34,82 @@ index fa166411..485e74db 100644
 +    private final Object mRidiAutoFullRefreshLock = new Object();
 +    private volatile int mRidiAutoFullRefreshThreshold = DEFAULT_AUTO_FULL_REFRESH_COUNT;
 +    private int mRidiAutoFullRefreshCounter = 0;
++    private String mCachedHomePackage = null;
++    private long mLastHomePackageQueryTime = 0;
++
++    private String getHomePackageName() {
++        final long now = SystemClock.uptimeMillis();
++        if (mCachedHomePackage == null || now - mLastHomePackageQueryTime > 10000) {
++            mLastHomePackageQueryTime = now;
++            try {
++                final Intent intent = new Intent(Intent.ACTION_MAIN);
++                intent.addCategory(Intent.CATEGORY_HOME);
++                final ResolveInfo res = mContext.getPackageManager().resolveActivity(
++                        intent, PackageManager.MATCH_DEFAULT_ONLY);
++                if (res != null && res.activityInfo != null) {
++                    mCachedHomePackage = res.activityInfo.packageName;
++                }
++            } catch (Exception ignored) {
++            }
++        }
++        return mCachedHomePackage;
++    }
++
++    private boolean isHomeWindow(WindowState win) {
++        if (win == null) return false;
++        try {
++            final int stackId = win.getStackId();
++            if (stackId == HOME_STACK_ID || stackId == RECENTS_STACK_ID) {
++                return true;
++            }
++            final String pkg = win.getOwningPackage();
++            if (pkg != null) {
++                if ("com.ridi.paperlauncher".equals(pkg) || "com.android.launcher3".equals(pkg)) {
++                    return true;
++                }
++                final String homePkg = getHomePackageName();
++                if (homePkg != null && homePkg.equals(pkg)) {
++                    return true;
++                }
++            }
++        } catch (Exception ignored) {
++        }
++        return false;
++    }
++
++    private boolean isAppWindowInForeground() {
++        if (isKeyguardShowingAndNotOccluded()) {
++            return false;
++        }
++        final WindowState focused = mFocusedWindow;
++        if (isHomeWindow(focused)) {
++            return false;
++        }
++        final WindowState top = mTopFullscreenOpaqueWindowState;
++        if (isHomeWindow(top)) {
++            return false;
++        }
++        if (focused != null) {
++            try {
++                final int type = focused.getAttrs().type;
++                if (type >= WindowManager.LayoutParams.FIRST_APPLICATION_WINDOW
++                        && type <= WindowManager.LayoutParams.LAST_APPLICATION_WINDOW) {
++                    return true;
++                }
++            } catch (Exception ignored) {
++            }
++        }
++        if (top != null) {
++            try {
++                final int stackId = top.getStackId();
++                if (stackId != HOME_STACK_ID && stackId != RECENTS_STACK_ID) {
++                    return true;
++                }
++            } catch (Exception ignored) {
++            }
++        }
++        return false;
++    }
 +
 +    private void resetRidiAutoFullRefreshCounter() {
 +        synchronized (mRidiAutoFullRefreshLock) {
@@ -36,6 +121,7 @@ index fa166411..485e74db 100644
 +        final int threshold = mRidiAutoFullRefreshThreshold;
 +        if (threshold <= 0) return;
 +        if (mPowerManager != null && !mPowerManager.isInteractive()) return;
++        if (!isAppWindowInForeground()) return;
 +        synchronized (mRidiAutoFullRefreshLock) {
 +            mRidiAutoFullRefreshCounter++;
 +            if (mRidiAutoFullRefreshCounter >= threshold) {
@@ -48,7 +134,7 @@ index fa166411..485e74db 100644
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
          return (event.getFlags() & KeyEvent.FLAG_FALLBACK) == 0
-@@ -1034,6 +1059,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1137,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -58,7 +144,15 @@ index fa166411..485e74db 100644
              updateSettings();
          }
  
-@@ -2140,6 +2168,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +1870,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     }
+ 
+     private void handleShortPressOnHome() {
++        resetRidiAutoFullRefreshCounter();
+         // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
+         final HdmiControl hdmiControl = getHdmiControl();
+         if (hdmiControl != null) {
+@@ -2140,6 +2247,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -75,7 +169,7 @@ index fa166411..485e74db 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2380,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2459,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -86,7 +180,17 @@ index fa166411..485e74db 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -6066,7 +6108,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +5923,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     @Override
+     public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
+         mFocusedWindow = newFocus;
++        if (isHomeWindow(newFocus)) {
++            resetRidiAutoFullRefreshCounter();
++        }
+         if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
+             // If the navigation bar has been hidden or shown, we need to do another
+             // layout pass to update that window.
+@@ -6066,7 +6190,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -97,7 +201,7 @@ index fa166411..485e74db 100644
              }
          }
  
-@@ -6783,6 +6828,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +6910,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -106,7 +210,7 @@ index fa166411..485e74db 100644
          mRequestedOrGoingToSleep = true;
  
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..e711900 100644
+index 6d48c45..311e61d 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -29,6 +29,9 @@ import com.android.settings.R;
@@ -142,9 +246,9 @@ index 6d48c45..e711900 100644
 +    private String autoRefreshSummary() {
 +        final int count = getAutoRefreshCount();
 +        if (count <= 0) {
-+            return "사용 안 함 (0회)";
++            return "사용 안 함 (꺼짐)";
 +        }
-+        return count + "회 입력마다 화면 전체 새로고침";
++        return count + "회 입력마다 화면 전체 새로고침 (앱 실행 중 적용)";
 +    }
 +
 +    private void pickAutoRefresh() {
@@ -164,7 +268,7 @@ index 6d48c45..e711900 100644
 +            }
 +        }
 +        new AlertDialog.Builder(this)
-+                .setTitle("자동 전체 새로고침")
++                .setTitle("자동 전체 새로고침 (앱 실행 중)")
 +                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
 +                    Settings.System.putInt(getContentResolver(),
 +                            KEY_AUTO_REFRESH_COUNT,
