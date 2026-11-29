@@ -1,0 +1,59 @@
+diff --git a/cyttsp5_mt.idc b/cyttsp5_mt.idc
+index e33a4d7..f04d06b 100644
+--- a/cyttsp5_mt.idc
++++ b/cyttsp5_mt.idc
+@@ -3,3 +3,6 @@ touch.orientationAware = 1
+ 
+ touch.size.calibration = none
+ touch.orientation.calibration = none
++touch.distance.calibration = none
++touch.pressure.calibration = none
++touch.filter.level = 0
+diff --git a/e70q10-eink-settings.sh b/e70q10-eink-settings.sh
+index 68b2739..51ce346 100755
+--- a/e70q10-eink-settings.sh
++++ b/e70q10-eink-settings.sh
+@@ -10,3 +10,8 @@
+ /system/bin/settings put system haptic_feedback_enabled 0
+ /system/bin/settings put system sound_effects_enabled 0
+ /system/bin/settings put system lockscreen_sounds_enabled 0
++/system/bin/settings put global captive_portal_mode 0
++/system/bin/settings put secure location_mode 0
++/system/bin/settings put secure backup_enabled 0
++/system/bin/settings put secure backup_auto_restore 0
++/system/bin/settings put global device_idle_constants "inactive_to=15000,sensing_to=0,locating_to=0,location_accuracy=20.0,motion_inactive_to=0,idle_after_inactive_to=30000,idle_pending_to=30000,max_idle_pending_to=60000,idle_to=1800000,max_idle_to=21600000"
+diff --git a/e70q10_reference.mk b/e70q10_reference.mk
+index 2fe4f5c..7686e43 100644
+--- a/e70q10_reference.mk
++++ b/e70q10_reference.mk
+@@ -111,6 +111,13 @@ PRODUCT_PROPERTY_OVERRIDES += \
+     dalvik.vm.heapconcurrentstart=2m \
+     dalvik.vm.heapminfree=512k \
+     dalvik.vm.heapmaxfree=4m \
++    ro.hwui.text_large_cache_height=1024 \
++    ro.hwui.text_large_cache_width=2048 \
++    ro.hwui.text_small_cache_width=1024 \
++    ro.hwui.text_small_cache_height=1024 \
++    ro.hwui.drop_shadow_cache_size=0 \
++    net.dns.cache_size=512 \
++    net.dns.cache_ttl=600 \
+     ro.logd.size=64K \
+     ro.logd.size.crash=64K \
+     wifi.supplicant_scan_interval=300
+diff --git a/init.E70Q10.rc b/init.E70Q10.rc
+index a15cd8a..026ff51 100644
+--- a/init.E70Q10.rc
++++ b/init.E70Q10.rc
+@@ -101,6 +101,12 @@ on boot
+     # Network buffer and TCP tuning for reliable e-book downloads
+     write /proc/sys/net/core/rmem_max 1048576
+     write /proc/sys/net/core/wmem_max 1048576
++    write /proc/sys/net/ipv4/tcp_sack 1
++    write /proc/sys/net/ipv4/tcp_tw_reuse 1
++    write /proc/sys/net/ipv4/tcp_fin_timeout 15
++
++    # Disable KSM daemon background page-scanning CPU overhead
++    write /sys/kernel/mm/ksm/run 0
+ 
+ on early-suspend
+     # Lock CPU to lowest OPP (396MHz) on screen off to maximize standby battery
