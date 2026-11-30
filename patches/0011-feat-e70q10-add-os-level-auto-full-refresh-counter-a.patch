@@ -1,5 +1,5 @@
 From: Antigravity <antigravity@ridi.com>
-Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, navbar quick refresh dialog, physical button volume mapping, edge gestures, and launcher boot fix
+Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, navbar quick refresh dialog, physical button volume mapping, edge gestures, and launcher directboot crash fix
 
 diff --git a/device/ridi/e70q10/paper_launcher/AndroidManifest.xml b/device/ridi/e70q10/paper_launcher/AndroidManifest.xml
 index bfdca2f..4d6d6d8 100644
@@ -20,6 +20,100 @@ index bfdca2f..4d6d6d8 100644
                  <action android:name="android.intent.action.MAIN" />
                  <category android:name="android.intent.category.HOME" />
                  <category android:name="android.intent.category.DEFAULT" />
+diff --git a/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java b/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java
+index fcff9bb..ec78b68 100644
+--- a/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java
++++ b/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java
+@@ -9,6 +9,7 @@ import android.content.DialogInterface;
+ import android.content.Context;
+ import android.content.Intent;
+ import android.content.IntentFilter;
++import android.content.SharedPreferences;
+ import android.content.pm.PackageManager;
+ import android.content.pm.ResolveInfo;
+ import android.content.res.Resources;
+@@ -23,6 +24,7 @@ import android.graphics.Typeface;
+ import android.graphics.drawable.Drawable;
+ import android.net.Uri;
+ import android.os.Bundle;
++import android.os.UserManager;
+ import android.text.TextPaint;
+ import android.text.TextUtils;
+ import android.text.format.DateFormat;
+@@ -85,9 +87,19 @@ public final class PaperHomeActivity extends Activity {
+         clock.addAction(Intent.ACTION_TIME_CHANGED);
+         clock.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+         clock.addAction(Intent.ACTION_LOCALE_CHANGED);
++        clock.addAction(Intent.ACTION_USER_UNLOCKED);
+         registerReceiver(changes, clock);
+     }
+ 
++    SharedPreferences getPrefs() {
++        Context ctx = createDeviceProtectedStorageContext();
++        UserManager um = (UserManager) getSystemService(Context.USER_SERVICE);
++        if (um != null && um.isUserUnlocked()) {
++            ctx.moveSharedPreferencesFrom(this, getLocalClassName());
++        }
++        return ctx.getSharedPreferences(getLocalClassName(), MODE_PRIVATE);
++    }
++
+     @Override protected void onResume() {
+         super.onResume();
+         getWindow().getDecorView().setSystemUiVisibility(BAR_APPEARANCE);
+@@ -204,7 +216,7 @@ public final class PaperHomeActivity extends Activity {
+             List<ResolveInfo> found = pm.queryIntentActivities(query, 0);
+             ArrayList<App> updated = new ArrayList<>(found.size());
+             ArrayList<App> hidden = new ArrayList<>();
+-            Set<String> hiddenNames = getPreferences(MODE_PRIVATE)
++            Set<String> hiddenNames = getPrefs()
+                     .getStringSet("hidden_apps", Collections.<String>emptySet());
+             for (ResolveInfo info : found) {
+                 if (info.activityInfo == null
+@@ -248,7 +260,7 @@ public final class PaperHomeActivity extends Activity {
+             }
+             Set<String> placed = new HashSet<>();
+             try {
+-                JSONArray order = new JSONArray(getPreferences(MODE_PRIVATE)
++                JSONArray order = new JSONArray(getPrefs()
+                         .getString("app_order", "[]"));
+                 for (int i = 0; i < order.length() && i < 500; i++) {
+                     String key = order.isNull(i) ? null : order.optString(i, null);
+@@ -274,7 +286,7 @@ public final class PaperHomeActivity extends Activity {
+             }
+             // Reordering is infrequent; commit before returning so a quick
+             // suspend or power-off cannot lose the new shelf arrangement.
+-            getPreferences(MODE_PRIVATE).edit().putString("app_order", order.toString()).commit();
++            getPrefs().edit().putString("app_order", order.toString()).commit();
+         }
+ 
+         private boolean cancelMove() {
+@@ -512,11 +524,11 @@ public final class PaperHomeActivity extends Activity {
+                                         movingApp = app;
+                                         invalidate();
+                                     } else if (which == 1) {
+-                                        Set<String> names = new HashSet<>(getPreferences(MODE_PRIVATE)
++                                        Set<String> names = new HashSet<>(getPrefs()
+                                                 .getStringSet("hidden_apps",
+                                                         Collections.<String>emptySet()));
+                                         names.add(app.component.flattenToString());
+-                                        getPreferences(MODE_PRIVATE).edit()
++                                        getPrefs().edit()
+                                                 .putStringSet("hidden_apps", names).apply();
+                                         loadApps();
+                                     } else {
+@@ -545,10 +557,10 @@ public final class PaperHomeActivity extends Activity {
+                     .setTitle("숨긴 앱 다시 표시")
+                     .setItems(labels, new DialogInterface.OnClickListener() {
+                         @Override public void onClick(DialogInterface whichDialog, int which) {
+-                            Set<String> names = new HashSet<>(getPreferences(MODE_PRIVATE)
++                            Set<String> names = new HashSet<>(getPrefs()
+                                     .getStringSet("hidden_apps", Collections.<String>emptySet()));
+                             names.remove(choices.get(which).component.flattenToString());
+-                            getPreferences(MODE_PRIVATE).edit()
++                            getPrefs().edit()
+                                     .putStringSet("hidden_apps", names).apply();
+                             loadApps();
+                         }
 diff --git a/frameworks/base/core/java/android/os/Build.java b/frameworks/base/core/java/android/os/Build.java
 index f57dd430..b83421ab 100644
 --- a/frameworks/base/core/java/android/os/Build.java
