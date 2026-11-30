@@ -1,5 +1,5 @@
 From: Antigravity <antigravity@ridi.com>
-Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, and navbar quick refresh dialog
+Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, navbar quick refresh dialog, and frame-guarded flip detection
 
 diff --git a/frameworks/base/core/java/android/os/Build.java b/frameworks/base/core/java/android/os/Build.java
 index f57dd430..b83421ab 100644
@@ -127,7 +127,7 @@ index 99c0e4f7..77112182 100644
  
              long ident = Binder.clearCallingIdentity();
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..77d596f9 100644
+index fa166411..a52d8fe2 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
@@ -138,7 +138,7 @@ index fa166411..77d596f9 100644
  import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
  import static android.app.AppOpsManager.OP_TOAST_WINDOW;
  import static android.content.Context.CONTEXT_RESTRICTED;
-@@ -778,6 +779,152 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -778,6 +779,205 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -155,6 +155,8 @@ index fa166411..77d596f9 100644
 +    private volatile int mRidiAutoRefreshDelayMs = DEFAULT_AUTO_REFRESH_DELAY_MS;
 +    private int mRidiAutoFullRefreshCounter = 0;
 +    private boolean mRidiAutoRefreshScheduled = false;
++    private int mRidiInitialFlipCount = -1;
++    private long mRidiWaitFrameStartTime = 0;
 +    private boolean mLastWasHome = true;
 +    private String mCachedHomePackage = null;
 +    private long mLastHomePackageQueryTime = 0;
@@ -233,6 +235,23 @@ index fa166411..77d596f9 100644
 +        return false;
 +    }
 +
++    private int getSurfaceFlingerFlipCount() {
++        final IBinder compositor = ServiceManager.getService("SurfaceFlinger");
++        if (compositor == null) return -1;
++        final Parcel data = Parcel.obtain();
++        final Parcel reply = Parcel.obtain();
++        try {
++            data.writeInterfaceToken("android.ui.ISurfaceComposer");
++            compositor.transact(1013, data, reply, 0);
++            return reply.readInt();
++        } catch (RemoteException e) {
++            return -1;
++        } finally {
++            data.recycle();
++            reply.recycle();
++        }
++    }
++
 +    private final Runnable mRidiAutoRefreshRunnable = new Runnable() {
 +        @Override
 +        public void run() {
@@ -248,11 +267,41 @@ index fa166411..77d596f9 100644
 +        }
 +    };
 +
++    private final Runnable mRidiWaitForFrameRunnable = new Runnable() {
++        @Override
++        public void run() {
++            synchronized (mRidiAutoFullRefreshLock) {
++                if (!mRidiAutoRefreshScheduled) return;
++            }
++            final int currentFlip = getSurfaceFlingerFlipCount();
++            final long now = SystemClock.uptimeMillis();
++            if (currentFlip > mRidiInitialFlipCount && currentFlip != -1) {
++                // New page has been presented to the display!
++                // Wait the settling delay so the e-ink ink particles stabilize, then refresh.
++                final long settleDelay = Math.max(250, mRidiAutoRefreshDelayMs);
++                mHandler.postDelayed(mRidiAutoRefreshRunnable, settleDelay);
++                return;
++            }
++            if (now - mRidiWaitFrameStartTime > 2500) {
++                // Fallback: if app didn't draw a new frame within 2.5s (e.g. end of book)
++                requestRidiPageRefresh();
++                synchronized (mRidiAutoFullRefreshLock) {
++                    mRidiAutoRefreshScheduled = false;
++                }
++                return;
++            }
++            mHandler.postDelayed(mRidiWaitForFrameRunnable, 60);
++        }
++    };
++
 +    private void scheduleRidiAutoRefresh(long delayMs) {
 +        synchronized (mRidiAutoFullRefreshLock) {
 +            mRidiAutoRefreshScheduled = true;
 +            mHandler.removeCallbacks(mRidiAutoRefreshRunnable);
-+            mHandler.postDelayed(mRidiAutoRefreshRunnable, delayMs);
++            mHandler.removeCallbacks(mRidiWaitForFrameRunnable);
++            mRidiInitialFlipCount = getSurfaceFlingerFlipCount();
++            mRidiWaitFrameStartTime = SystemClock.uptimeMillis();
++            mHandler.postDelayed(mRidiWaitForFrameRunnable, 60);
 +        }
 +    }
 +
@@ -260,6 +309,7 @@ index fa166411..77d596f9 100644
 +        synchronized (mRidiAutoFullRefreshLock) {
 +            mRidiAutoRefreshScheduled = false;
 +            mHandler.removeCallbacks(mRidiAutoRefreshRunnable);
++            mHandler.removeCallbacks(mRidiWaitForFrameRunnable);
 +        }
 +    }
 +
@@ -279,7 +329,10 @@ index fa166411..77d596f9 100644
 +            final long delay = mRidiAutoRefreshDelayMs > 0 ? mRidiAutoRefreshDelayMs : DEFAULT_AUTO_REFRESH_DELAY_MS;
 +            if (mRidiAutoRefreshScheduled) {
 +                mHandler.removeCallbacks(mRidiAutoRefreshRunnable);
-+                mHandler.postDelayed(mRidiAutoRefreshRunnable, delay);
++                mHandler.removeCallbacks(mRidiWaitForFrameRunnable);
++                mRidiInitialFlipCount = getSurfaceFlingerFlipCount();
++                mRidiWaitFrameStartTime = SystemClock.uptimeMillis();
++                mHandler.postDelayed(mRidiWaitForFrameRunnable, 60);
 +            }
 +            mRidiAutoFullRefreshCounter++;
 +            if (mRidiAutoFullRefreshCounter >= threshold) {
@@ -291,7 +344,7 @@ index fa166411..77d596f9 100644
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -1034,6 +1181,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1234,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -307,7 +360,7 @@ index fa166411..77d596f9 100644
              updateSettings();
          }
  
-@@ -1764,6 +1920,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +1973,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
@@ -318,7 +371,7 @@ index fa166411..77d596f9 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2140,6 +2300,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2140,6 +2353,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -335,7 +388,7 @@ index fa166411..77d596f9 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2512,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2565,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -353,7 +406,7 @@ index fa166411..77d596f9 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -5802,6 +5983,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +6036,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -370,7 +423,7 @@ index fa166411..77d596f9 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6257,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6310,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -384,7 +437,7 @@ index fa166411..77d596f9 100644
              }
          }
  
-@@ -6783,6 +6980,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +7033,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
