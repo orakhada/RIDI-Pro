@@ -1,5 +1,5 @@
 From: Antigravity <antigravity@ridi.com>
-Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, navbar quick refresh dialog, and frame-guarded flip detection
+Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, navbar quick refresh dialog, physical button volume mapping, edge gestures, and launcher boot fix
 
 diff --git a/frameworks/base/core/java/android/os/Build.java b/frameworks/base/core/java/android/os/Build.java
 index f57dd430..b83421ab 100644
@@ -16,6 +16,34 @@ index f57dd430..b83421ab 100644
              }
          }
  
+diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java
+index 29501a35..adf46802 100644
+--- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java
++++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java
+@@ -312,7 +312,22 @@ public class ReaderScreensaverController {
+     private String imagePathForStyle(int style, ContentResolver resolver) {
+         switch (style) {
+             case ReaderScreensaverSettings.STYLE_USER:
+-                return ReaderScreensaverSettings.getImagePath(resolver);
++                final String userPath = ReaderScreensaverSettings.getImagePath(resolver);
++                if (userPath != null) {
++                    final File chosenFile = new File(userPath);
++                    final File dir = chosenFile.isDirectory() ? chosenFile : chosenFile.getParentFile();
++                    if (dir != null && dir.isDirectory() && "Sleepingscreen".equalsIgnoreCase(dir.getName())) {
++                        final File[] candidates = dir.listFiles((d, name) -> {
++                            final String lower = name.toLowerCase();
++                            return lower.endsWith(".jpg") || lower.endsWith(".png") || lower.endsWith(".jpeg");
++                        });
++                        if (candidates != null && candidates.length > 1) {
++                            final int idx = new java.util.Random().nextInt(candidates.length);
++                            return candidates[idx].getAbsolutePath();
++                        }
++                    }
++                }
++                return userPath;
+             case ReaderScreensaverSettings.STYLE_BASIC:
+             default:
+                 return "/system/usr/sleep/suspend.jpg";
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 index 2496889f..416c1ab5 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
@@ -127,7 +155,7 @@ index 99c0e4f7..77112182 100644
  
              long ident = Binder.clearCallingIdentity();
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..a52d8fe2 100644
+index fa166411..71f8b72d 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
@@ -138,7 +166,17 @@ index fa166411..a52d8fe2 100644
  import static android.app.AppOpsManager.OP_SYSTEM_ALERT_WINDOW;
  import static android.app.AppOpsManager.OP_TOAST_WINDOW;
  import static android.content.Context.CONTEXT_RESTRICTED;
-@@ -778,6 +779,205 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -120,7 +121,9 @@ import android.app.ActivityManager;
+ import android.app.ActivityManager.StackId;
+ import android.app.ActivityManagerInternal;
+ import android.app.ActivityManagerInternal.SleepToken;
++import android.app.AlarmManager;
+ import android.app.AppOpsManager;
++import android.app.PendingIntent;
+ import android.app.IUiModeManager;
+ import android.app.ProgressDialog;
+ import android.app.SearchManager;
+@@ -778,6 +781,347 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -160,6 +198,148 @@ index fa166411..a52d8fe2 100644
 +    private boolean mLastWasHome = true;
 +    private String mCachedHomePackage = null;
 +    private long mLastHomePackageQueryTime = 0;
++
++    public static final String RIDI_PAGE_KEY_AS_VOLUME = "ridi_page_key_as_volume";
++    public static final String RIDI_PAGE_KEY_INVERTED = "ridi_page_key_inverted";
++    public static final String RIDI_PAGE_KEY_LONG_PRESS_REFRESH = "ridi_page_key_long_press_refresh";
++    public static final String RIDI_HOME_LONG_PRESS_ACTION = "ridi_home_long_press_action";
++    public static final String RIDI_PER_APP_WAVEFORM = "ridi_per_app_waveform";
++    public static final String RIDI_EDGE_SWIPE_FRONTLIGHT = "ridi_edge_swipe_frontlight";
++    public static final String RIDI_AUTO_POWER_OFF_HOURS = "ridi_auto_power_off_hours";
++    private static final String ACTION_RIDI_AUTO_POWER_OFF = "com.android.server.policy.ACTION_RIDI_AUTO_POWER_OFF";
++
++    private volatile boolean mRidiPageKeyAsVolume = false;
++    private volatile boolean mRidiPageKeyInverted = false;
++    private volatile boolean mRidiPageKeyLongPressRefresh = true;
++    private volatile int mRidiHomeLongPressAction = 0; // 0: full refresh, 1: toggle light, 2: default
++    private volatile boolean mRidiPerAppWaveform = true;
++    private volatile boolean mRidiEdgeSwipeFrontlight = true;
++    private volatile int mRidiAutoPowerOffHours = 0;
++    private boolean mRidiPageKeyLongPressed = false;
++    private PendingIntent mRidiAutoPowerOffIntent;
++    private int mRidiSavedBrightnessBeforeToggle = 30;
++
++    private int getRidiBrightness() {
++        return readIntSysfs("/sys/class/backlight/lm3630a_led/brightness", 0);
++    }
++
++    private void setRidiBrightness(int val) {
++        writeIntSysfs("/sys/class/backlight/lm3630a_led/brightness", Math.max(0, Math.min(100, val)));
++    }
++
++    private int getRidiColor() {
++        return readIntSysfs("/sys/class/backlight/lm3630a_led/color", 0);
++    }
++
++    private void setRidiColor(int val) {
++        writeIntSysfs("/sys/class/backlight/lm3630a_led/color", Math.max(0, Math.min(10, val)));
++    }
++
++    private void persistRidiFrontlight() {
++        mHandler.post(() -> {
++            try {
++                final int bright = getRidiBrightness();
++                final int color = getRidiColor();
++                final ContentResolver cr = mContext.getContentResolver();
++                Settings.System.putInt(cr, "ridi_frontlight_level", bright);
++                Settings.System.putInt(cr, "ridi_frontlight_color", color);
++                Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, (int)(bright * 2.55f));
++            } catch (Exception ignored) {
++            }
++        });
++    }
++
++    private void toggleRidiFrontlight() {
++        final int current = getRidiBrightness();
++        if (current > 0) {
++            mRidiSavedBrightnessBeforeToggle = current;
++            setRidiBrightness(0);
++        } else {
++            setRidiBrightness(mRidiSavedBrightnessBeforeToggle > 0 ? mRidiSavedBrightnessBeforeToggle : 30);
++        }
++        persistRidiFrontlight();
++    }
++
++    private int readIntSysfs(String path, int fallback) {
++        try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(path))) {
++            return Integer.parseInt(br.readLine().trim());
++        } catch (Exception e) {
++            return fallback;
++        }
++    }
++
++    private boolean writeIntSysfs(String path, int val) {
++        try (java.io.FileWriter fw = new java.io.FileWriter(path, false)) {
++            fw.write(Integer.toString(val));
++            fw.write('\n');
++            fw.flush();
++            return true;
++        } catch (Exception e) {
++            return false;
++        }
++    }
++
++    private void injectRidiKey(int targetKey) {
++        final long now = SystemClock.uptimeMillis();
++        InputManager.getInstance().injectInputEvent(
++                new KeyEvent(now, now, KeyEvent.ACTION_DOWN, targetKey, 0),
++                InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
++        InputManager.getInstance().injectInputEvent(
++                new KeyEvent(now, now, KeyEvent.ACTION_UP, targetKey, 0),
++                InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
++    }
++
++    private final Runnable mRidiPageKeyLongPressRunnable = new Runnable() {
++        @Override
++        public void run() {
++            mRidiPageKeyLongPressed = true;
++            resetRidiAutoFullRefreshCounter();
++            requestRidiPageRefresh();
++        }
++    };
++
++    private void scheduleRidiAutoPowerOff() {
++        if (mRidiAutoPowerOffHours <= 0) return;
++        final AlarmManager am = (AlarmManager) mContext.getSystemService(Context.ALARM_SERVICE);
++        if (am == null) return;
++        final Intent intent = new Intent(ACTION_RIDI_AUTO_POWER_OFF);
++        mRidiAutoPowerOffIntent = PendingIntent.getBroadcast(mContext, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT);
++        final long triggerTime = System.currentTimeMillis() + (long) mRidiAutoPowerOffHours * 3600 * 1000L;
++        am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, mRidiAutoPowerOffIntent);
++        Slog.i(TAG, "Scheduled auto power off in " + mRidiAutoPowerOffHours + " hours");
++    }
++
++    private void cancelRidiAutoPowerOff() {
++        if (mRidiAutoPowerOffIntent != null) {
++            final AlarmManager am = (AlarmManager) mContext.getSystemService(Context.ALARM_SERVICE);
++            if (am != null) am.cancel(mRidiAutoPowerOffIntent);
++            mRidiAutoPowerOffIntent = null;
++        }
++    }
++
++    private boolean isFastAppPackage(String pkg) {
++        if (pkg == null) return false;
++        return "com.android.chrome".equals(pkg)
++                || "com.android.browser".equals(pkg)
++                || "org.mozilla.firefox".equals(pkg)
++                || "com.android.settings".equals(pkg)
++                || "com.android.vending".equals(pkg)
++                || "com.android.documentsui".equals(pkg)
++                || "com.ghisler.android.TotalCommander".equals(pkg)
++                || pkg.contains("browser");
++    }
++
++    private void updatePerAppWaveform(String pkg) {
++        if (pkg == null) return;
++        final boolean isFast = isFastAppPackage(pkg);
++        final int preferred = Settings.System.getIntForUser(mContext.getContentResolver(),
++                RIDI_REFRESH_WAVEFORM, DEFAULT_REFRESH_WAVEFORM, UserHandle.USER_CURRENT);
++        final int targetWaveform = isFast ? 3 /* A2 */ : preferred;
++        final int current = SystemProperties.getInt("sys.ridi.epd.refresh_waveform", 2);
++        if (current != targetWaveform) {
++            SystemProperties.set("sys.ridi.epd.refresh_waveform", Integer.toString(targetWaveform));
++        }
++    }
 +
 +    private String getHomePackageName() {
 +        final long now = SystemClock.uptimeMillis();
@@ -344,7 +524,7 @@ index fa166411..a52d8fe2 100644
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -1034,6 +1234,15 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1378,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -357,10 +537,31 @@ index fa166411..a52d8fe2 100644
 +            resolver.registerContentObserver(Settings.System.getUriFor(
 +                    RIDI_AUTO_REFRESH_DELAY), false, this,
 +                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PAGE_KEY_AS_VOLUME), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PAGE_KEY_INVERTED), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PAGE_KEY_LONG_PRESS_REFRESH), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_HOME_LONG_PRESS_ACTION), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PER_APP_WAVEFORM), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_EDGE_SWIPE_FRONTLIGHT), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_AUTO_POWER_OFF_HOURS), false, this,
++                    UserHandle.USER_ALL);
              updateSettings();
          }
  
-@@ -1764,6 +1973,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +2138,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
@@ -371,24 +572,93 @@ index fa166411..a52d8fe2 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2140,6 +2353,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1826,11 +2204,21 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     }
+ 
+     private void handleLongPressOnHome(int deviceId) {
++        mHomeConsumed = true;
++        performHapticFeedbackLw(null, HapticFeedbackConstants.LONG_PRESS, false);
++        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            if (mRidiHomeLongPressAction == 0) {
++                resetRidiAutoFullRefreshCounter();
++                requestRidiPageRefresh();
++                return;
++            } else if (mRidiHomeLongPressAction == 1) {
++                toggleRidiFrontlight();
++                return;
++            }
++        }
+         if (mLongPressOnHomeBehavior == LONG_PRESS_HOME_NOTHING) {
+             return;
+         }
+-        mHomeConsumed = true;
+-        performHapticFeedbackLw(null, HapticFeedbackConstants.LONG_PRESS, false);
+         switch (mLongPressOnHomeBehavior) {
+             case LONG_PRESS_HOME_ALL_APPS:
+                 launchAllAppsAction();
+@@ -2140,6 +2528,61 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
 +        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
 +            mWindowManagerFuncs.registerPointerEventListener(new PointerEventListener() {
++                private float mDownX, mDownY;
++                private boolean mLeftEdge, mRightEdge;
++                private int mInitialVal;
++
 +                @Override
 +                public void onPointerEvent(MotionEvent motionEvent) {
-+                    if (motionEvent.getActionMasked() == MotionEvent.ACTION_UP) {
++                    final int action = motionEvent.getActionMasked();
++                    if (action == MotionEvent.ACTION_UP) {
 +                        onRidiUserInteraction();
++                        if (mLeftEdge || mRightEdge) {
++                            persistRidiFrontlight();
++                            mLeftEdge = false;
++                            mRightEdge = false;
++                        }
++                    } else if (action == MotionEvent.ACTION_DOWN) {
++                        mDownX = motionEvent.getRawX();
++                        mDownY = motionEvent.getRawY();
++                        final int width = mUnrestrictedScreenWidth;
++                        mLeftEdge = mRidiEdgeSwipeFrontlight && (mDownX <= 150);
++                        mRightEdge = mRidiEdgeSwipeFrontlight && (mDownX >= width - 150 && width > 300);
++                        if (mLeftEdge) {
++                            mInitialVal = getRidiBrightness();
++                        } else if (mRightEdge) {
++                            mInitialVal = getRidiColor();
++                        }
++                    } else if (action == MotionEvent.ACTION_MOVE && (mLeftEdge || mRightEdge)) {
++                        final float deltaY = mDownY - motionEvent.getRawY();
++                        if (mLeftEdge) {
++                            final int newBright = Math.max(0, Math.min(100, mInitialVal + (int)(deltaY / 12f)));
++                            setRidiBrightness(newBright);
++                        } else if (mRightEdge) {
++                            final int newColor = Math.max(0, Math.min(10, mInitialVal + (int)(deltaY / 80f)));
++                            setRidiColor(newColor);
++                        }
++                    } else if (action == MotionEvent.ACTION_CANCEL) {
++                        mLeftEdge = false;
++                        mRightEdge = false;
 +                    }
 +                }
 +            });
++
++            mContext.registerReceiver(new BroadcastReceiver() {
++                @Override
++                public void onReceive(Context context, Intent intent) {
++                    if (ACTION_RIDI_AUTO_POWER_OFF.equals(intent.getAction())) {
++                        if (mPowerManager != null && !mPowerManager.isInteractive()) {
++                            Slog.i(TAG, "RIDI auto power off triggered. Shutting down.");
++                            mPowerManager.shutdown(false, "auto_power_off", false);
++                        }
++                    }
++                }
++            }, new IntentFilter(ACTION_RIDI_AUTO_POWER_OFF));
 +        }
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2565,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2785,32 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -403,27 +673,82 @@ index fa166411..a52d8fe2 100644
 +                    RIDI_REFRESH_WAVEFORM, DEFAULT_REFRESH_WAVEFORM,
 +                    UserHandle.USER_CURRENT);
 +            SystemProperties.set("sys.ridi.epd.refresh_waveform", Integer.toString(waveform));
++            mRidiPageKeyAsVolume = Settings.System.getIntForUser(resolver,
++                    RIDI_PAGE_KEY_AS_VOLUME, 0, UserHandle.USER_CURRENT) != 0;
++            mRidiPageKeyInverted = Settings.System.getIntForUser(resolver,
++                    RIDI_PAGE_KEY_INVERTED, 0, UserHandle.USER_CURRENT) != 0;
++            mRidiPageKeyLongPressRefresh = Settings.System.getIntForUser(resolver,
++                    RIDI_PAGE_KEY_LONG_PRESS_REFRESH, 1, UserHandle.USER_CURRENT) != 0;
++            mRidiHomeLongPressAction = Settings.System.getIntForUser(resolver,
++                    RIDI_HOME_LONG_PRESS_ACTION, 0, UserHandle.USER_CURRENT);
++            mRidiPerAppWaveform = Settings.System.getIntForUser(resolver,
++                    RIDI_PER_APP_WAVEFORM, 1, UserHandle.USER_CURRENT) != 0;
++            mRidiEdgeSwipeFrontlight = Settings.System.getIntForUser(resolver,
++                    RIDI_EDGE_SWIPE_FRONTLIGHT, 1, UserHandle.USER_CURRENT) != 0;
++            mRidiAutoPowerOffHours = Settings.System.getIntForUser(resolver,
++                    RIDI_AUTO_POWER_OFF_HOURS, 0, UserHandle.USER_CURRENT);
++            mDoubleTapOnHomeBehavior = DOUBLE_TAP_HOME_RECENT_SYSTEM_UI;
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -5802,6 +6036,16 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3401,6 +3870,35 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                     event.getDeviceId(), event.getEventTime(), SystemClock.uptimeMillis(),
+                     isRidiPageRefreshEnabled());
+             if (delay != 0) return delay;
++
++            if (mRidiPageKeyLongPressRefresh) {
++                if (down && repeatCount == 0) {
++                    mRidiPageKeyLongPressed = false;
++                    mHandler.removeCallbacks(mRidiPageKeyLongPressRunnable);
++                    mHandler.postDelayed(mRidiPageKeyLongPressRunnable, 750);
++                } else if (!down) {
++                    mHandler.removeCallbacks(mRidiPageKeyLongPressRunnable);
++                    if (mRidiPageKeyLongPressed) {
++                        mRidiPageKeyLongPressed = false;
++                        return -1;
++                    }
++                }
++            }
++
++            if (mRidiPageKeyAsVolume || mRidiPageKeyInverted) {
++                if (down && repeatCount == 0) {
++                    return -1;
++                } else if (!down && !mRidiPageKeyLongPressed && !canceled) {
++                    final boolean isUpKey = (keyCode == KeyEvent.KEYCODE_PAGE_UP);
++                    final boolean targetUp = mRidiPageKeyInverted ? !isUpKey : isUpKey;
++                    final int targetKey = mRidiPageKeyAsVolume
++                            ? (targetUp ? KeyEvent.KEYCODE_VOLUME_UP : KeyEvent.KEYCODE_VOLUME_DOWN)
++                            : (targetUp ? KeyEvent.KEYCODE_PAGE_UP : KeyEvent.KEYCODE_PAGE_DOWN);
++                    injectRidiKey(targetKey);
++                    return -1;
++                }
++                return -1;
++            }
+         }
+ 
+         /*
+@@ -5802,6 +6300,20 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
 +        final boolean isNowHome = isHomeWindow(newFocus);
 +        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
-+            if (!mLastWasHome && isNowHome) {
++            if (mSystemBooted && !mLastWasHome && isNowHome) {
 +                resetRidiAutoFullRefreshCounter();
 +                scheduleRidiAutoRefresh(700);
 +            } else if (isNowHome) {
 +                resetRidiAutoFullRefreshCounter();
++            }
++
++            if (mSystemBooted && mRidiPerAppWaveform && newFocus != null) {
++                updatePerAppWaveform(newFocus.getOwningPackage());
 +            }
 +        }
 +        mLastWasHome = isNowHome;
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6310,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6578,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -437,14 +762,23 @@ index fa166411..a52d8fe2 100644
              }
          }
  
-@@ -6783,6 +7033,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +7301,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
 +        resetRidiAutoFullRefreshCounter();
++        scheduleRidiAutoPowerOff();
          mGoingToSleep = true;
          mRequestedOrGoingToSleep = true;
  
+@@ -6821,6 +7341,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     // Called on the PowerManager's Notifier thread.
+     @Override
+     public void startedWakingUp() {
++        cancelRidiAutoPowerOff();
+         if (mRidiWifiSleepController != null) mRidiWifiSleepController.onWake();
+         EventLog.writeEvent(70000, 1);
+         if (DEBUG_WAKEUP) Slog.i(TAG, "Started waking up...");
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/RidiPageRefreshChord.java b/frameworks/base/services/core/java/com/android/server/policy/RidiPageRefreshChord.java
 index d38678b3..5599c77d 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/RidiPageRefreshChord.java
@@ -781,10 +1115,26 @@ index 0000000..ece5bf5
 +    </RadioGroup>
 +</LinearLayout>
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..6b55e27 100644
+index 6d48c45..af28c5e 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -29,6 +29,15 @@ import com.android.settings.R;
+@@ -14,7 +14,9 @@ import android.os.PowerManager;
+ import android.os.SystemProperties;
+ import android.provider.Settings;
+ import android.text.format.DateFormat;
++import android.view.Display;
+ import android.view.LayoutInflater;
++import android.view.Surface;
+ import android.view.View;
+ import android.view.ViewGroup;
+ import android.widget.ArrayAdapter;
+@@ -24,11 +26,21 @@ import android.widget.CheckBox;
+ import android.widget.TextView;
+ 
+ import com.android.settings.R;
++import com.android.settingslib.display.DisplayDensityUtils;
+ 
+ /** E70Q10's static reader-oriented replacement for the generic Settings home. */
  public class RidiReaderSettingsActivity extends Activity {
      private static final String COVER_SLEEP_PROPERTY = "persist.sys.enable_hallsensor";
      private static final int[] SCREEN_TIMEOUT_MINUTES = {3, 5, 10, 15, 30, 45, 60};
@@ -800,7 +1150,50 @@ index 6d48c45..6b55e27 100644
  
      private static final int TAB_DISPLAY = 0;
      private static final int TAB_NETWORK = 1;
-@@ -184,7 +193,13 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -140,6 +152,8 @@ public class RidiReaderSettingsActivity extends Activity {
+                         switchItem(R.drawable.ridi_icon_battery, "배터리 잔량 숫자",
+                                 batteryPercentSummary(), isBatteryPercentEnabled(),
+                                 this::toggleBatteryPercent),
++                        item(R.drawable.ridi_icon_shutdown, "자동 전원 끄기",
++                                autoPowerOffSummary(), this::pickAutoPowerOff),
+                         item(R.drawable.ridi_icon_device_info, "기기 정보",
+                                 "Android 버전과 기기 상태",
+                                 () -> openDetail(RidiDetailSettingsActivity.MODE_DEVICE_INFO)),
+@@ -160,6 +174,19 @@ public class RidiReaderSettingsActivity extends Activity {
+                         item(R.drawable.ridi_icon_sleep, "화면 꺼짐 시간",
+                                 screenTimeoutSummary(),
+                                 this::pickScreenTimeout),
++                        item(R.drawable.ridi_icon_refresh, "화면 방향 (회전)",
++                                rotationSummary(), this::pickRotation),
++                        item(R.drawable.ridi_icon_refresh, "화면 UI 크기 (DPI)",
++                                densitySummary(), this::pickDensity),
++                        switchItem(R.drawable.ridi_icon_refresh, "고대비 / 진한 텍스트",
++                                "얇거나 흐린 글씨를 진하고 굵게 표시",
++                                isHighTextContrastEnabled(), this::toggleHighTextContrast),
++                        switchItem(R.drawable.ridi_icon_refresh, "앱별 최적 모드 자동 전환",
++                                "뷰어는 고화질(GC16) · 브라우저·설정은 고속(A2)",
++                                isPerAppWaveformEnabled(), this::togglePerAppWaveform),
++                        switchItem(R.drawable.ridi_icon_frontlight, "가장자리 조명 조절",
++                                "좌측 모서리=밝기 · 우측 모서리=색온도 드래그",
++                                isEdgeSwipeEnabled(), this::toggleEdgeSwipe),
+                         switchItem(R.drawable.ridi_icon_navigation, "내비게이션 바 숨기기",
+                                 "끄면 일반 화면에서 표시 · 전체화면에서는 숨김",
+                                 !RidiBarSettings.isAlwaysVisible(getContentResolver()), () -> {
+@@ -181,10 +208,27 @@ public class RidiReaderSettingsActivity extends Activity {
+                                 screensaverSummary(),
+                                 () -> startActivity(new Intent(this,
+                                         RidiScreensaverSettingsActivity.class))),
++                        switchItem(R.drawable.ridi_icon_page_buttons, "물리 버튼을 볼륨 키로 동작",
++                                "카카오페이지, 시리즈 등 서드파티 뷰어 호환",
++                                isPageKeyAsVolume(), this::togglePageKeyAsVolume),
++                        switchItem(R.drawable.ridi_icon_page_buttons, "물리 버튼 상·하 방향 반전",
++                                "위쪽=다음 페이지 · 아래쪽=이전 페이지",
++                                isPageKeyInverted(), this::togglePageKeyInverted),
++                        switchItem(R.drawable.ridi_icon_page_buttons, "물리 버튼 길게 눌러 새로고침",
++                                "버튼을 꾹 누르고 있으면 화면 전체 갱신",
++                                isPageKeyLongPressEnabled(), this::togglePageKeyLongPress),
++                        item(R.drawable.ridi_icon_page_buttons, "홈 버튼 길게 누름 동작",
++                                homeLongPressSummary(), this::pickHomeLongPress),
                          switchItem(R.drawable.ridi_icon_page_buttons,
                                  "페이지 버튼 동시 누름으로 새로고침",
                                  "상·하 버튼을 함께 누르면 화면 전체 갱신",
@@ -815,7 +1208,7 @@ index 6d48c45..6b55e27 100644
                  };
          }
      }
-@@ -375,6 +390,139 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,6 +419,326 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -945,6 +1338,193 @@ index 6d48c45..6b55e27 100644
 +                    final int selectedDelay = AUTO_REFRESH_DELAYS[which];
 +                    Settings.System.putInt(getContentResolver(),
 +                            KEY_AUTO_REFRESH_DELAY, selectedDelay);
++                    dialog.dismiss();
++                    showTab(TAB_DISPLAY);
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private static final int[] AUTO_POWER_OFF_HOURS = {0, 12, 24, 48};
++
++    private int getAutoPowerOffHours() {
++        return Settings.System.getInt(getContentResolver(), "ridi_auto_power_off_hours", 0);
++    }
++
++    private String autoPowerOffSummary() {
++        final int hours = getAutoPowerOffHours();
++        if (hours <= 0) return "사용 안 함 (꺼짐)";
++        return "미사용 슬립 " + hours + "시간 후 자동 종료";
++    }
++
++    private void pickAutoPowerOff() {
++        final String[] labels = {"사용 안 함 (꺼짐)", "12시간 후", "24시간 후", "48시간 후"};
++        final int current = getAutoPowerOffHours();
++        int checked = 0;
++        for (int i = 0; i < AUTO_POWER_OFF_HOURS.length; i++) {
++            if (AUTO_POWER_OFF_HOURS[i] == current) checked = i;
++        }
++        new AlertDialog.Builder(this)
++                .setTitle("자동 전원 끄기")
++                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
++                    Settings.System.putInt(getContentResolver(),
++                            "ridi_auto_power_off_hours", AUTO_POWER_OFF_HOURS[which]);
++                    dialog.dismiss();
++                    showTab(TAB_DEVICE);
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private boolean isHighTextContrastEnabled() {
++        return Settings.Secure.getInt(getContentResolver(),
++                Settings.Secure.ACCESSIBILITY_HIGH_TEXT_CONTRAST_ENABLED, 0) != 0;
++    }
++
++    private void toggleHighTextContrast() {
++        Settings.Secure.putInt(getContentResolver(),
++                Settings.Secure.ACCESSIBILITY_HIGH_TEXT_CONTRAST_ENABLED,
++                isHighTextContrastEnabled() ? 0 : 1);
++        showTab(TAB_DISPLAY);
++    }
++
++    private boolean isPerAppWaveformEnabled() {
++        return Settings.System.getInt(getContentResolver(), "ridi_per_app_waveform", 1) != 0;
++    }
++
++    private void togglePerAppWaveform() {
++        Settings.System.putInt(getContentResolver(), "ridi_per_app_waveform",
++                isPerAppWaveformEnabled() ? 0 : 1);
++        showTab(TAB_DISPLAY);
++    }
++
++    private boolean isEdgeSwipeEnabled() {
++        return Settings.System.getInt(getContentResolver(), "ridi_edge_swipe_frontlight", 1) != 0;
++    }
++
++    private void toggleEdgeSwipe() {
++        Settings.System.putInt(getContentResolver(), "ridi_edge_swipe_frontlight",
++                isEdgeSwipeEnabled() ? 0 : 1);
++        showTab(TAB_DISPLAY);
++    }
++
++    private String rotationSummary() {
++        final boolean auto = Settings.System.getInt(getContentResolver(),
++                Settings.System.ACCELEROMETER_ROTATION, 0) != 0;
++        if (auto) return "자동 회전 (센서 사용)";
++        final int rot = Settings.System.getInt(getContentResolver(),
++                Settings.System.USER_ROTATION, Surface.ROTATION_0);
++        switch (rot) {
++            case Surface.ROTATION_90: return "가로 (90° 시계방향)";
++            case Surface.ROTATION_180: return "역방향 세로 (180°)";
++            case Surface.ROTATION_270: return "역방향 가로 (270°)";
++            case Surface.ROTATION_0:
++            default: return "세로 (0° 기본)";
++        }
++    }
++
++    private void pickRotation() {
++        final String[] labels = {"세로 (0° 기본)", "가로 (90°)", "역방향 세로 (180°)", "역방향 가로 (270°)", "자동 회전"};
++        final boolean auto = Settings.System.getInt(getContentResolver(),
++                Settings.System.ACCELEROMETER_ROTATION, 0) != 0;
++        final int rot = Settings.System.getInt(getContentResolver(),
++                Settings.System.USER_ROTATION, Surface.ROTATION_0);
++        int checked = auto ? 4 : rot;
++        new AlertDialog.Builder(this)
++                .setTitle("화면 방향")
++                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
++                    if (which == 4) {
++                        Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 1);
++                    } else {
++                        Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0);
++                        Settings.System.putInt(getContentResolver(), Settings.System.USER_ROTATION, which);
++                    }
++                    dialog.dismiss();
++                    showTab(TAB_DISPLAY);
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private int getCurrentDensity() {
++        return getResources().getDisplayMetrics().densityDpi;
++    }
++
++    private String densitySummary() {
++        final int dpi = getCurrentDensity();
++        if (dpi == 300) return "300 DPI (기본 표준)";
++        if (dpi < 300) return dpi + " DPI (작게 · 넓은 화면)";
++        return dpi + " DPI (크게 · 선명한 버튼)";
++    }
++
++    private void pickDensity() {
++        final int[] dpis = {260, 300, 340};
++        final String[] labels = {"260 DPI (작게 · 한 화면에 더 많은 내용)", "300 DPI (기본 표준)", "340 DPI (크게 · 아이콘/글씨 확대)"};
++        final int current = getCurrentDensity();
++        int checked = 1;
++        for (int i = 0; i < dpis.length; i++) {
++            if (dpis[i] == current) checked = i;
++        }
++        new AlertDialog.Builder(this)
++                .setTitle("화면 UI 크기 (DPI)")
++                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
++                    DisplayDensityUtils.setForcedDisplayDensity(Display.DEFAULT_DISPLAY, dpis[which]);
++                    dialog.dismiss();
++                    showTab(TAB_DISPLAY);
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private boolean isPageKeyAsVolume() {
++        return Settings.System.getInt(getContentResolver(), "ridi_page_key_as_volume", 0) != 0;
++    }
++
++    private void togglePageKeyAsVolume() {
++        Settings.System.putInt(getContentResolver(), "ridi_page_key_as_volume",
++                isPageKeyAsVolume() ? 0 : 1);
++        showTab(TAB_DISPLAY);
++    }
++
++    private boolean isPageKeyInverted() {
++        return Settings.System.getInt(getContentResolver(), "ridi_page_key_inverted", 0) != 0;
++    }
++
++    private void togglePageKeyInverted() {
++        Settings.System.putInt(getContentResolver(), "ridi_page_key_inverted",
++                isPageKeyInverted() ? 0 : 1);
++        showTab(TAB_DISPLAY);
++    }
++
++    private boolean isPageKeyLongPressEnabled() {
++        return Settings.System.getInt(getContentResolver(), "ridi_page_key_long_press_refresh", 1) != 0;
++    }
++
++    private void togglePageKeyLongPress() {
++        Settings.System.putInt(getContentResolver(), "ridi_page_key_long_press_refresh",
++                isPageKeyLongPressEnabled() ? 0 : 1);
++        showTab(TAB_DISPLAY);
++    }
++
++    private int getHomeLongPressAction() {
++        return Settings.System.getInt(getContentResolver(), "ridi_home_long_press_action", 0);
++    }
++
++    private String homeLongPressSummary() {
++        final int act = getHomeLongPressAction();
++        if (act == 0) return "전체 화면 새로고침 (GC16 기본값)";
++        if (act == 1) return "프론트라이트 On / Off 토글";
++        return "기본 시스템 동작 (Google 어시스턴트)";
++    }
++
++    private void pickHomeLongPress() {
++        final String[] labels = {"전체 화면 새로고침 (GC16 기본값)", "프론트라이트 On / Off 토글", "기본 시스템 동작 (어시스턴트)"};
++        final int checked = Math.min(2, Math.max(0, getHomeLongPressAction()));
++        new AlertDialog.Builder(this)
++                .setTitle("홈 버튼 길게 누름 동작")
++                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
++                    Settings.System.putInt(getContentResolver(),
++                            "ridi_home_long_press_action", which);
 +                    dialog.dismiss();
 +                    showTab(TAB_DISPLAY);
 +                })
@@ -1214,45 +1794,19 @@ index 95d735b..8bdbda9 100644
      @Override public void swipeLeft() { moveCursor(-1); }
      @Override public void swipeRight() { moveCursor(1); }
 diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..036cde3 100644
+index ed65de8..9d2e08d 100644
 --- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 +++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-@@ -1155,10 +1155,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
-             (policy_full && policy_app);
-     bool full_refresh = panel_cleanup;
-     /*
--     * Only an explicit physical cleanup or WAIT request waits. Ordinary
--     * window redraws do not serialize SurfaceFlinger behind every waveform.
-+     * Only an explicit physical cleanup with explicit WAIT request waits. Ordinary
-+     * window redraws and asynchronous cleanups do not serialize SurfaceFlinger.
-      */
--    bool wait_for_complete = (panel_cleanup || (policy_wait && policy_app)) &&
-+    bool wait_for_complete = (policy_wait && policy_app) &&
-             !sleep_request;
-     const bool explicit_damage = ctx->epdc_damage_valid;
-     const bool explicit_no_damage = ctx->epdc_damage_none;
-@@ -1411,7 +1411,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1411,7 +1411,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          full_refresh = true;
      }
  
 -    /* A real cleanup is always one GC16 update over the entire glass. */
-+    /* A real cleanup is always one full refresh over the entire glass.
-+     * We don't block SurfaceFlinger with wait_for_complete on asynchronous cleanups,
-+     * so that animations and subsequent frame presents do not serialize behind the 800ms panel wait.
-+     */
++    /* A real cleanup is always one full refresh over the entire glass. */
      if (panel_cleanup) {
          regions[0].left = 0;
          regions[0].top = 0;
-@@ -1421,7 +1424,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
-         /* A failed ioctl must leave the next post on the same cleanup path. */
-         ctx->epdc_shadow_valid = false;
-         full_refresh = true;
--        wait_for_complete = true;
-+        wait_for_complete = (policy_wait && policy_app);
-     }
- 
-     /*
-@@ -1462,7 +1465,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1462,7 +1462,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       */
      int waveform;
      if (panel_cleanup) {
