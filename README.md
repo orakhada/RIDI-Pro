@@ -33,3 +33,19 @@
 - **자동 전원 끄기 / 슬립 화면**: 설정 시간 경과 시 자동 종료 및 슬립 화면 커스텀 지원
 - **E-Ink 전용 키보드 최적화**: `LatinIME` 흑백 고대비 테마 및 키 팝업/애니메이션 제거
 - **설치된 앱 속도 최적화**: **설정 > 기기 > 설치된 앱 속도 최적화** 메뉴에서 사용자 앱을 `speed` (`dex2oat` 실패 시 `speed-profile` 자동 폴백)로 AOT 사전 컴파일
+
+## 패치 파일 목록 (`patches/`)
+
+| 번호 | 패치 파일 | 내용 |
+| :--- | :--- | :--- |
+| `0001` | `0001-tune-e70q10-expand-zram-to-512MB-optimize-cpu-govern.patch` | ZRAM 512MB 확장, CPU `interactive` 거버너, `deadline` 스케줄러, 불필요 서비스 중지 |
+| `0002` | `0002-fix-e70q10-switch-root-system-vendor-data-fstab-and-.patch` | `fstab` 및 `early-init` 대기 대상을 `mmcblk1` → `mmcblk0`으로 변경 |
+| `0003` | `0003-fix-e70q10-map-exact-eMMC-partitions-in-fstab-system.patch` | eMMC 정확한 파티션 매핑 (`system=p5`, `vendor=p8`, `data=p7`, `cache=p6`) |
+| `0004` | `0004-fix-e70q10-remove-mmcblk1-sysfs-queue-tuning-from-in.patch` | `init.E70Q10.rc`에서 `mmcblk1` sysfs 큐 튜닝 제거 |
+| `0005` | `0005-tune-e70q10-optimize-dalvik-heap-dex2oat-single-core.patch` | Dalvik 힙/싱글 코어 `dex2oat` 최적화, `early-suspend` CPU 클럭 제한, LMK 조정 |
+| `0006` | `0006-tune-e70q10-add-network-buffer-tuning-reduce-logd-si.patch` | 네트워크 버퍼 튜닝, `logd` 64KB 축소, Wi-Fi 스캔 간격 300초 연장 |
+| `0007` | `0007-tune-e70q10-set-page-cluster-0-for-zram-optimize-dir.patch` | ZRAM `page-cluster 0`, dirty ratio, `hispeed_delay`, Dalvik 동시 GC 조정 |
+| `0008` | `0008-fix-e70q10-keep-audioserver-running-on-boot-to-preve.patch` | 부팅 시 `audioserver` 유지로 오디오 서비스 스핀락 방지 |
+| `0009` | `0009-fix-e70q10-guard-signing_rescue-when-signing_runti.patch` | `build_android8.sh` 내 `signing_rescue` 실행 가드 추가 |
+| `0010` | `0010-tune-e70q10-apply-safe-touch-glyph-doze-and-tcp-opt.patch` | 터치 캘리브레이션, HWUI 글리프/DNS 캐시, Doze 및 TCP 파라미터 최적화 |
+| `0011` | `0011-feat-e70q10-add-os-level-auto-full-refresh-counter-a.patch` | E-Ink 자동 리프레시(`gralloc.imx6`), 웨이브폼 4종, 물리 버튼 커스텀, 가장자리 조명, Direct Boot 런처 수정, 앱 AOT 최적화 메뉴 |
