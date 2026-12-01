@@ -304,7 +304,7 @@ index 99c0e4f7..77112182 100644
  
              long ident = Binder.clearCallingIdentity();
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..6340ac0a 100644
+index fa166411..3803bb0d 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
@@ -836,7 +836,7 @@ index fa166411..6340ac0a 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2140,6 +2581,61 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2140,6 +2581,60 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -850,7 +850,6 @@ index fa166411..6340ac0a 100644
 +                public void onPointerEvent(MotionEvent motionEvent) {
 +                    final int action = motionEvent.getActionMasked();
 +                    if (action == MotionEvent.ACTION_UP) {
-+                        mHandler.post(mRidiUserInteractionRunnable);
 +                        if (mLeftEdge || mRightEdge) {
 +                            persistRidiFrontlight();
 +                            mLeftEdge = false;
@@ -898,13 +897,15 @@ index fa166411..6340ac0a 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2838,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2837,53 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
 +            mRidiAutoFullRefreshThreshold = Settings.System.getIntForUser(resolver,
 +                    RIDI_AUTO_FULL_REFRESH_COUNT, DEFAULT_AUTO_FULL_REFRESH_COUNT,
 +                    UserHandle.USER_CURRENT);
++            SystemProperties.set("sys.ridi.epd.auto_refresh_count",
++                    Integer.toString(mRidiAutoFullRefreshThreshold));
 +            mRidiAutoRefreshDelayMs = Settings.System.getIntForUser(resolver,
 +                    RIDI_AUTO_REFRESH_DELAY, DEFAULT_AUTO_REFRESH_DELAY_MS,
 +                    UserHandle.USER_CURRENT);
@@ -950,7 +951,7 @@ index fa166411..6340ac0a 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -3401,6 +3942,46 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3401,6 +3943,46 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                      event.getDeviceId(), event.getEventTime(), SystemClock.uptimeMillis(),
                      isRidiPageRefreshEnabled());
              if (delay != 0) return delay;
@@ -997,7 +998,7 @@ index fa166411..6340ac0a 100644
          }
  
          /*
-@@ -3413,12 +3994,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3413,12 +3995,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (down && repeatCount == 0) {
                  mRidiQuickKeyLongPressed = false;
                  mHandler.removeCallbacks(mRidiQuickKeyLongPress);
@@ -1024,7 +1025,7 @@ index fa166411..6340ac0a 100644
                  }
                  mRidiQuickKeyLongPressed = false;
              }
-@@ -5802,6 +6394,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +6395,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -1053,21 +1054,17 @@ index fa166411..6340ac0a 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6680,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6681,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
 -                requestRidiPageRefresh();
 +                mLastRidiChordTime = SystemClock.uptimeMillis();
 +                executeRidiButtonAction(mRidiPageKeyChordAction);
-+            } else if (!down && interactive && !canceled) {
-+                if (SystemClock.uptimeMillis() - mLastRidiChordTime > 800) {
-+                    mHandler.post(mRidiUserInteractionRunnable);
-+                }
              }
          }
  
-@@ -6783,6 +7402,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +7399,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -1076,7 +1073,7 @@ index fa166411..6340ac0a 100644
          mGoingToSleep = true;
          mRequestedOrGoingToSleep = true;
  
-@@ -6821,6 +7442,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6821,6 +7439,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -2409,10 +2406,18 @@ index 95d735b..8bdbda9 100644
      @Override public void swipeLeft() { moveCursor(-1); }
      @Override public void swipeRight() { moveCursor(1); }
 diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..7fe6358 100644
+index ed65de8..2862891 100644
 --- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 +++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-@@ -1155,10 +1155,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -139,6 +139,7 @@ struct fb_context_t {
+     int epdc_update_policy;
+     /* Whether the one full panel refresh after boot has been submitted. */
+     bool epdc_boot_refresh_done;
++    int epdc_page_turn_count;
+     /*
+      * Framebuffer page the EPDC is scanning, or -1 when unknown. Only this
+      * device instance pans the panel (HWC posts both its own canvas and
+@@ -1155,10 +1156,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
              (policy_full && policy_app);
      bool full_refresh = panel_cleanup;
      /*
@@ -2425,16 +2430,40 @@ index ed65de8..7fe6358 100644
              !sleep_request;
      const bool explicit_damage = ctx->epdc_damage_valid;
      const bool explicit_no_damage = ctx->epdc_damage_none;
-@@ -1411,7 +1411,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1411,7 +1412,31 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          full_refresh = true;
      }
  
 -    /* A real cleanup is always one GC16 update over the entire glass. */
++    if (panel_cleanup) {
++        ctx->epdc_page_turn_count = 0;
++    } else if (ctx->epdc_shadow_valid && !sleep_request && region_count > 0) {
++        unsigned long changed_pixels = 0;
++        for (int i = 0; i < region_count; ++i) {
++            changed_pixels += (unsigned long)regions[i].width * regions[i].height;
++        }
++        const unsigned long panel_pixels = (unsigned long)width * height;
++        if (changed_pixels * 100 >= panel_pixels * 35) {
++            char auto_count_str[PROPERTY_VALUE_MAX];
++            property_get("sys.ridi.epd.auto_refresh_count", auto_count_str, "5");
++            const int auto_count = (int)strtol(auto_count_str, NULL, 10);
++            if (auto_count > 0) {
++                ctx->epdc_page_turn_count++;
++                if (ctx->epdc_page_turn_count >= auto_count) {
++                    ctx->epdc_page_turn_count = 0;
++                    panel_cleanup = true;
++                }
++            } else {
++                ctx->epdc_page_turn_count = 0;
++            }
++        }
++    }
++
 +    /* A real cleanup is always one full refresh over the entire glass. */
      if (panel_cleanup) {
          regions[0].left = 0;
          regions[0].top = 0;
-@@ -1421,7 +1421,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1421,7 +1446,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          /* A failed ioctl must leave the next post on the same cleanup path. */
          ctx->epdc_shadow_valid = false;
          full_refresh = true;
@@ -2442,7 +2471,7 @@ index ed65de8..7fe6358 100644
      }
  
      /*
-@@ -1462,7 +1461,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1462,7 +1486,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       */
      int waveform;
      if (panel_cleanup) {
