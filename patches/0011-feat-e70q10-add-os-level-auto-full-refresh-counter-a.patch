@@ -1,5 +1,5 @@
 From: Antigravity <antigravity@ridi.com>
-Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, navbar quick refresh dialog, physical button volume mapping, edge gestures, launcher directboot crash fix, and freeze prevention
+Subject: [PATCH 0011] feat(e70q10): add os-level auto full refresh counter, 4 waveform modes, navbar quick refresh dialog, customizable physical buttons, edge gestures, and launcher directboot fixes
 
 diff --git a/device/ridi/e70q10/paper_launcher/AndroidManifest.xml b/device/ridi/e70q10/paper_launcher/AndroidManifest.xml
 index bfdca2f..4d6d6d8 100644
@@ -304,7 +304,7 @@ index 99c0e4f7..77112182 100644
  
              long ident = Binder.clearCallingIdentity();
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..38ce07ea 100644
+index fa166411..6340ac0a 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
@@ -325,7 +325,7 @@ index fa166411..38ce07ea 100644
  import android.app.IUiModeManager;
  import android.app.ProgressDialog;
  import android.app.SearchManager;
-@@ -778,6 +781,278 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -778,6 +781,385 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -348,20 +348,44 @@ index fa166411..38ce07ea 100644
 +    public static final String RIDI_PAGE_KEY_AS_VOLUME = "ridi_page_key_as_volume";
 +    public static final String RIDI_PAGE_KEY_INVERTED = "ridi_page_key_inverted";
 +    public static final String RIDI_PAGE_KEY_LONG_PRESS_REFRESH = "ridi_page_key_long_press_refresh";
-+    public static final String RIDI_HOME_LONG_PRESS_ACTION = "ridi_home_long_press_action";
++    public static final String RIDI_QUICK_KEY_SHORT_ACTION = "ridi_quick_key_short_action";
++    public static final String RIDI_QUICK_KEY_DOUBLE_ACTION = "ridi_quick_key_double_action";
++    public static final String RIDI_QUICK_KEY_LONG_ACTION = "ridi_quick_key_long_action";
++    public static final String RIDI_PAGE_KEY_MODE = "ridi_page_key_mode";
++    public static final String RIDI_PAGE_KEY_AUTO_ROTATE = "ridi_page_key_auto_rotate";
++    public static final String RIDI_PAGE_KEY_LONG_ACTION = "ridi_page_key_long_action";
++    public static final String RIDI_PAGE_KEY_CHORD_ACTION = "ridi_page_key_chord_action";
++    public static final String RIDI_POWER_DOUBLE_ACTION = "ridi_power_double_action";
 +    public static final String RIDI_PER_APP_WAVEFORM = "ridi_per_app_waveform";
 +    public static final String RIDI_EDGE_SWIPE_FRONTLIGHT = "ridi_edge_swipe_frontlight";
 +    public static final String RIDI_AUTO_POWER_OFF_HOURS = "ridi_auto_power_off_hours";
 +    private static final String ACTION_RIDI_AUTO_POWER_OFF = "com.android.server.policy.ACTION_RIDI_AUTO_POWER_OFF";
 +
-+    private volatile boolean mRidiPageKeyAsVolume = false;
++    private static final int RIDI_BTN_ACTION_NONE = 0;
++    private static final int RIDI_BTN_ACTION_BACK = 1;
++    private static final int RIDI_BTN_ACTION_HOME = 2;
++    private static final int RIDI_BTN_ACTION_RECENTS = 3;
++    private static final int RIDI_BTN_ACTION_QUICK_PANEL = 4;
++    private static final int RIDI_BTN_ACTION_FULL_REFRESH = 5;
++    private static final int RIDI_BTN_ACTION_FRONTLIGHT = 6;
++    private static final int RIDI_BTN_ACTION_ROTATION = 7;
++    private static final int RIDI_BTN_ACTION_SCREENSHOT = 8;
++    private static final int RIDI_BTN_ACTION_POWER_MENU = 9;
++
++    private volatile int mRidiQuickKeyShortAction = RIDI_BTN_ACTION_BACK;
++    private volatile int mRidiQuickKeyDoubleAction = RIDI_BTN_ACTION_NONE;
++    private volatile int mRidiQuickKeyLongAction = RIDI_BTN_ACTION_QUICK_PANEL;
++    private volatile int mRidiPageKeyMode = 0; // 0: page key, 1: volume key, 2: tap emulation
 +    private volatile boolean mRidiPageKeyInverted = false;
-+    private volatile boolean mRidiPageKeyLongPressRefresh = true;
-+    private volatile int mRidiHomeLongPressAction = 0; // 0: full refresh, 1: toggle light, 2: default
++    private volatile boolean mRidiPageKeyAutoRotate = false;
++    private volatile int mRidiPageKeyLongAction = RIDI_BTN_ACTION_FULL_REFRESH;
++    private volatile int mRidiPageKeyChordAction = RIDI_BTN_ACTION_FULL_REFRESH;
++    private volatile int mRidiPowerDoubleAction = RIDI_BTN_ACTION_NONE;
 +    private volatile boolean mRidiPerAppWaveform = true;
 +    private volatile boolean mRidiEdgeSwipeFrontlight = true;
 +    private volatile int mRidiAutoPowerOffHours = 0;
 +    private boolean mRidiPageKeyLongPressed = false;
++    private boolean mRidiQuickKeyTapPending = false;
 +    private PendingIntent mRidiAutoPowerOffIntent;
 +    private int mRidiSavedBrightnessBeforeToggle = 30;
 +
@@ -435,12 +459,95 @@ index fa166411..38ce07ea 100644
 +                InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
 +    }
 +
++    private void injectRidiPageTap(boolean nextPage) {
++        mHandler.post(() -> {
++            final WindowManager wm = (WindowManager) mContext.getSystemService(Context.WINDOW_SERVICE);
++            if (wm == null) return;
++            final android.graphics.Point size = new android.graphics.Point();
++            wm.getDefaultDisplay().getRealSize(size);
++            final float x = nextPage ? (size.x * 0.85f) : (size.x * 0.15f);
++            final float y = size.y * 0.50f;
++            final long now = SystemClock.uptimeMillis();
++            final MotionEvent downEv = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
++            downEv.setSource(InputDevice.SOURCE_TOUCHSCREEN);
++            final MotionEvent upEv = MotionEvent.obtain(now, now + 30, MotionEvent.ACTION_UP, x, y, 0);
++            upEv.setSource(InputDevice.SOURCE_TOUCHSCREEN);
++            InputManager.getInstance().injectInputEvent(downEv, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
++            InputManager.getInstance().injectInputEvent(upEv, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
++            downEv.recycle();
++            upEv.recycle();
++        });
++    }
++
++    private void toggleRidiRotation() {
++        final ContentResolver resolver = mContext.getContentResolver();
++        Settings.System.putIntForUser(resolver,
++                Settings.System.ACCELEROMETER_ROTATION, 0, UserHandle.USER_CURRENT);
++        final int cur = Settings.System.getIntForUser(resolver,
++                Settings.System.USER_ROTATION, Surface.ROTATION_0, UserHandle.USER_CURRENT);
++        final int next = (cur == Surface.ROTATION_90 || cur == Surface.ROTATION_270)
++                ? Surface.ROTATION_0 : Surface.ROTATION_90;
++        Settings.System.putIntForUser(resolver,
++                Settings.System.USER_ROTATION, next, UserHandle.USER_CURRENT);
++    }
++
++    private void executeRidiButtonAction(int action) {
++        if (action == RIDI_BTN_ACTION_NONE) return;
++        mHandler.post(() -> {
++            switch (action) {
++                case RIDI_BTN_ACTION_BACK:
++                    injectRidiBackKey();
++                    break;
++                case RIDI_BTN_ACTION_HOME:
++                    launchHomeFromHotKey();
++                    break;
++                case RIDI_BTN_ACTION_RECENTS:
++                    toggleRecentApps();
++                    break;
++                case RIDI_BTN_ACTION_QUICK_PANEL: {
++                    final Intent intent = new Intent();
++                    intent.setComponent(RIDI_QUICK_PANEL_COMPONENT);
++                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
++                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
++                            | Intent.FLAG_ACTIVITY_NO_ANIMATION);
++                    startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
++                    break;
++                }
++                case RIDI_BTN_ACTION_FULL_REFRESH:
++                    resetRidiAutoFullRefreshCounter();
++                    requestRidiPageRefresh();
++                    break;
++                case RIDI_BTN_ACTION_FRONTLIGHT:
++                    toggleRidiFrontlight();
++                    break;
++                case RIDI_BTN_ACTION_ROTATION:
++                    toggleRidiRotation();
++                    break;
++                case RIDI_BTN_ACTION_SCREENSHOT:
++                    takeScreenshot(WindowManager.TAKE_SCREENSHOT_FULLSCREEN);
++                    break;
++                case RIDI_BTN_ACTION_POWER_MENU:
++                    showGlobalActionsInternal();
++                    break;
++                default:
++                    break;
++            }
++        });
++    }
++
 +    private final Runnable mRidiPageKeyLongPressRunnable = new Runnable() {
 +        @Override
 +        public void run() {
 +            mRidiPageKeyLongPressed = true;
-+            resetRidiAutoFullRefreshCounter();
-+            requestRidiPageRefresh();
++            executeRidiButtonAction(mRidiPageKeyLongAction);
++        }
++    };
++
++    private final Runnable mRidiQuickKeySingleTap = new Runnable() {
++        @Override
++        public void run() {
++            mRidiQuickKeyTapPending = false;
++            executeRidiButtonAction(mRidiQuickKeyShortAction);
 +        }
 +    };
 +
@@ -604,7 +711,13 @@ index fa166411..38ce07ea 100644
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -794,7 +1069,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -789,12 +1171,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     }
+ 
+     private boolean isRidiPageRefreshEnabled() {
+-        return mRidiPageRefreshEnabled;
++        return mRidiPageKeyChordAction != RIDI_BTN_ACTION_NONE;
+     }
  
      private void requestRidiPageRefresh() {
          mHandler.post(() -> {
@@ -613,7 +726,23 @@ index fa166411..38ce07ea 100644
              final IBinder compositor = ServiceManager.getService("SurfaceFlinger");
              if (compositor == null) return;
              final Parcel data = Parcel.obtain();
-@@ -1034,6 +1309,36 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -820,12 +1202,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         @Override
+         public void run() {
+             mRidiQuickKeyLongPressed = true;
+-            final Intent intent = new Intent();
+-            intent.setComponent(RIDI_QUICK_PANEL_COMPONENT);
+-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+-                    | Intent.FLAG_ACTIVITY_CLEAR_TOP
+-                    | Intent.FLAG_ACTIVITY_NO_ANIMATION);
+-            startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
++            mRidiQuickKeyTapPending = false;
++            mHandler.removeCallbacks(mRidiQuickKeySingleTap);
++            executeRidiButtonAction(mRidiQuickKeyLongAction);
+         }
+     };
+ 
+@@ -1034,6 +1413,57 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -636,7 +765,28 @@ index fa166411..38ce07ea 100644
 +                    RIDI_PAGE_KEY_LONG_PRESS_REFRESH), false, this,
 +                    UserHandle.USER_ALL);
 +            resolver.registerContentObserver(Settings.System.getUriFor(
-+                    RIDI_HOME_LONG_PRESS_ACTION), false, this,
++                    RIDI_QUICK_KEY_SHORT_ACTION), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_QUICK_KEY_DOUBLE_ACTION), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_QUICK_KEY_LONG_ACTION), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PAGE_KEY_MODE), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PAGE_KEY_AUTO_ROTATE), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PAGE_KEY_LONG_ACTION), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_PAGE_KEY_CHORD_ACTION), false, this,
++                    UserHandle.USER_ALL);
++            resolver.registerContentObserver(Settings.System.getUriFor(
++                    RIDI_POWER_DOUBLE_ACTION), false, this,
 +                    UserHandle.USER_ALL);
 +            resolver.registerContentObserver(Settings.System.getUriFor(
 +                    RIDI_PER_APP_WAVEFORM), false, this,
@@ -650,7 +800,32 @@ index fa166411..38ce07ea 100644
              updateSettings();
          }
  
-@@ -1764,6 +2069,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1467,7 +1897,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
+ 
+         if (count == 2) {
+-            powerMultiPressAction(eventTime, interactive, mDoublePressOnPowerBehavior);
++            if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
++                    && mRidiPowerDoubleAction != RIDI_BTN_ACTION_NONE) {
++                executeRidiButtonAction(mRidiPowerDoubleAction);
++            } else {
++                powerMultiPressAction(eventTime, interactive, mDoublePressOnPowerBehavior);
++            }
+         } else if (count == 3) {
+             powerMultiPressAction(eventTime, interactive, mTriplePressOnPowerBehavior);
+         } else if (interactive && !mBeganFromNonInteractive) {
+@@ -1562,7 +1997,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         if (mTriplePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
+             return 3;
+         }
+-        if (mDoublePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
++        if (mDoublePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING
++                || (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
++                        && mRidiPowerDoubleAction != RIDI_BTN_ACTION_NONE)) {
+             return 2;
+         }
+         return 1;
+@@ -1764,6 +2201,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
@@ -661,31 +836,7 @@ index fa166411..38ce07ea 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -1826,11 +2135,21 @@ public class PhoneWindowManager implements WindowManagerPolicy {
-     }
- 
-     private void handleLongPressOnHome(int deviceId) {
-+        mHomeConsumed = true;
-+        performHapticFeedbackLw(null, HapticFeedbackConstants.LONG_PRESS, false);
-+        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
-+            if (mRidiHomeLongPressAction == 0) {
-+                resetRidiAutoFullRefreshCounter();
-+                requestRidiPageRefresh();
-+                return;
-+            } else if (mRidiHomeLongPressAction == 1) {
-+                toggleRidiFrontlight();
-+                return;
-+            }
-+        }
-         if (mLongPressOnHomeBehavior == LONG_PRESS_HOME_NOTHING) {
-             return;
-         }
--        mHomeConsumed = true;
--        performHapticFeedbackLw(null, HapticFeedbackConstants.LONG_PRESS, false);
-         switch (mLongPressOnHomeBehavior) {
-             case LONG_PRESS_HOME_ALL_APPS:
-                 launchAllAppsAction();
-@@ -2140,6 +2459,61 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2140,6 +2581,61 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -747,7 +898,7 @@ index fa166411..38ce07ea 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2716,33 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2838,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -763,14 +914,32 @@ index fa166411..38ce07ea 100644
 +                    UserHandle.USER_CURRENT);
 +            mRidiRefreshWaveform = waveform;
 +            SystemProperties.set("sys.ridi.epd.refresh_waveform", Integer.toString(waveform));
-+            mRidiPageKeyAsVolume = Settings.System.getIntForUser(resolver,
++            final boolean legacyVol = Settings.System.getIntForUser(resolver,
 +                    RIDI_PAGE_KEY_AS_VOLUME, 0, UserHandle.USER_CURRENT) != 0;
++            mRidiPageKeyMode = Settings.System.getIntForUser(resolver,
++                    RIDI_PAGE_KEY_MODE, legacyVol ? 1 : 0, UserHandle.USER_CURRENT);
 +            mRidiPageKeyInverted = Settings.System.getIntForUser(resolver,
 +                    RIDI_PAGE_KEY_INVERTED, 0, UserHandle.USER_CURRENT) != 0;
-+            mRidiPageKeyLongPressRefresh = Settings.System.getIntForUser(resolver,
++            mRidiPageKeyAutoRotate = Settings.System.getIntForUser(resolver,
++                    RIDI_PAGE_KEY_AUTO_ROTATE, 0, UserHandle.USER_CURRENT) != 0;
++            final boolean legacyLong = Settings.System.getIntForUser(resolver,
 +                    RIDI_PAGE_KEY_LONG_PRESS_REFRESH, 1, UserHandle.USER_CURRENT) != 0;
-+            mRidiHomeLongPressAction = Settings.System.getIntForUser(resolver,
-+                    RIDI_HOME_LONG_PRESS_ACTION, 0, UserHandle.USER_CURRENT);
++            mRidiPageKeyLongAction = Settings.System.getIntForUser(resolver,
++                    RIDI_PAGE_KEY_LONG_ACTION,
++                    legacyLong ? RIDI_BTN_ACTION_FULL_REFRESH : RIDI_BTN_ACTION_NONE,
++                    UserHandle.USER_CURRENT);
++            mRidiPageKeyChordAction = Settings.System.getIntForUser(resolver,
++                    RIDI_PAGE_KEY_CHORD_ACTION,
++                    mRidiPageRefreshEnabled ? RIDI_BTN_ACTION_FULL_REFRESH : RIDI_BTN_ACTION_NONE,
++                    UserHandle.USER_CURRENT);
++            mRidiQuickKeyShortAction = Settings.System.getIntForUser(resolver,
++                    RIDI_QUICK_KEY_SHORT_ACTION, RIDI_BTN_ACTION_BACK, UserHandle.USER_CURRENT);
++            mRidiQuickKeyDoubleAction = Settings.System.getIntForUser(resolver,
++                    RIDI_QUICK_KEY_DOUBLE_ACTION, RIDI_BTN_ACTION_NONE, UserHandle.USER_CURRENT);
++            mRidiQuickKeyLongAction = Settings.System.getIntForUser(resolver,
++                    RIDI_QUICK_KEY_LONG_ACTION, RIDI_BTN_ACTION_QUICK_PANEL, UserHandle.USER_CURRENT);
++            mRidiPowerDoubleAction = Settings.System.getIntForUser(resolver,
++                    RIDI_POWER_DOUBLE_ACTION, RIDI_BTN_ACTION_NONE, UserHandle.USER_CURRENT);
 +            mRidiPerAppWaveform = Settings.System.getIntForUser(resolver,
 +                    RIDI_PER_APP_WAVEFORM, 1, UserHandle.USER_CURRENT) != 0;
 +            mRidiEdgeSwipeFrontlight = Settings.System.getIntForUser(resolver,
@@ -781,12 +950,12 @@ index fa166411..38ce07ea 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -3401,6 +3802,35 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3401,6 +3942,46 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                      event.getDeviceId(), event.getEventTime(), SystemClock.uptimeMillis(),
                      isRidiPageRefreshEnabled());
              if (delay != 0) return delay;
 +
-+            if (mRidiPageKeyLongPressRefresh) {
++            if (mRidiPageKeyLongAction != RIDI_BTN_ACTION_NONE) {
 +                if (down && repeatCount == 0) {
 +                    mRidiPageKeyLongPressed = false;
 +                    mHandler.removeCallbacks(mRidiPageKeyLongPressRunnable);
@@ -800,16 +969,27 @@ index fa166411..38ce07ea 100644
 +                }
 +            }
 +
-+            if (mRidiPageKeyAsVolume || mRidiPageKeyInverted) {
++            boolean flipForRotation = false;
++            if (mRidiPageKeyAutoRotate) {
++                final int rot = mUserRotation;
++                flipForRotation = (rot == Surface.ROTATION_180 || rot == Surface.ROTATION_270);
++            }
++            final boolean effectiveInvert = mRidiPageKeyInverted ^ flipForRotation;
++
++            if (mRidiPageKeyMode != 0 || effectiveInvert) {
 +                if (down && repeatCount == 0) {
 +                    return -1;
 +                } else if (!down && !mRidiPageKeyLongPressed && !canceled) {
 +                    final boolean isUpKey = (keyCode == KeyEvent.KEYCODE_PAGE_UP);
-+                    final boolean targetUp = mRidiPageKeyInverted ? !isUpKey : isUpKey;
-+                    final int targetKey = mRidiPageKeyAsVolume
-+                            ? (targetUp ? KeyEvent.KEYCODE_VOLUME_UP : KeyEvent.KEYCODE_VOLUME_DOWN)
-+                            : (targetUp ? KeyEvent.KEYCODE_PAGE_UP : KeyEvent.KEYCODE_PAGE_DOWN);
-+                    injectRidiKey(targetKey);
++                    final boolean targetUp = effectiveInvert ? !isUpKey : isUpKey;
++                    if (mRidiPageKeyMode == 2) {
++                        injectRidiPageTap(!targetUp);
++                    } else {
++                        final int targetKey = (mRidiPageKeyMode == 1)
++                                ? (targetUp ? KeyEvent.KEYCODE_VOLUME_UP : KeyEvent.KEYCODE_VOLUME_DOWN)
++                                : (targetUp ? KeyEvent.KEYCODE_PAGE_UP : KeyEvent.KEYCODE_PAGE_DOWN);
++                        injectRidiKey(targetKey);
++                    }
 +                    return -1;
 +                }
 +                return -1;
@@ -817,7 +997,34 @@ index fa166411..38ce07ea 100644
          }
  
          /*
-@@ -5802,6 +6232,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3413,12 +3994,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             if (down && repeatCount == 0) {
+                 mRidiQuickKeyLongPressed = false;
+                 mHandler.removeCallbacks(mRidiQuickKeyLongPress);
+-                mHandler.postDelayed(mRidiQuickKeyLongPress,
+-                        ViewConfiguration.getLongPressTimeout());
++                if (mRidiQuickKeyLongAction != RIDI_BTN_ACTION_NONE) {
++                    mHandler.postDelayed(mRidiQuickKeyLongPress,
++                            ViewConfiguration.getLongPressTimeout());
++                }
+             } else if (!down) {
+                 mHandler.removeCallbacks(mRidiQuickKeyLongPress);
+                 if (!mRidiQuickKeyLongPressed && !canceled) {
+-                    injectRidiBackKey();
++                    if (mRidiQuickKeyDoubleAction == RIDI_BTN_ACTION_NONE) {
++                        executeRidiButtonAction(mRidiQuickKeyShortAction);
++                    } else if (mRidiQuickKeyTapPending) {
++                        mRidiQuickKeyTapPending = false;
++                        mHandler.removeCallbacks(mRidiQuickKeySingleTap);
++                        executeRidiButtonAction(mRidiQuickKeyDoubleAction);
++                    } else {
++                        mRidiQuickKeyTapPending = true;
++                        mHandler.postDelayed(mRidiQuickKeySingleTap, 250);
++                    }
+                 }
+                 mRidiQuickKeyLongPressed = false;
+             }
+@@ -5802,6 +6394,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -846,13 +1053,13 @@ index fa166411..38ce07ea 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6518,13 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6680,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
+-                requestRidiPageRefresh();
 +                mLastRidiChordTime = SystemClock.uptimeMillis();
-+                resetRidiAutoFullRefreshCounter();
-                 requestRidiPageRefresh();
++                executeRidiButtonAction(mRidiPageKeyChordAction);
 +            } else if (!down && interactive && !canceled) {
 +                if (SystemClock.uptimeMillis() - mLastRidiChordTime > 800) {
 +                    mHandler.post(mRidiUserInteractionRunnable);
@@ -860,7 +1067,7 @@ index fa166411..38ce07ea 100644
              }
          }
  
-@@ -6783,6 +7241,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +7402,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -869,7 +1076,7 @@ index fa166411..38ce07ea 100644
          mGoingToSleep = true;
          mRequestedOrGoingToSleep = true;
  
-@@ -6821,6 +7281,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6821,6 +7442,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -891,7 +1098,7 @@ index d38678b3..5599c77d 100644
      private Press down;
      private boolean latched;
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..fd9390c 100644
+index d574348..c51ff3c 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -126,6 +126,13 @@
@@ -908,6 +1115,19 @@ index d574348..fd9390c 100644
          <activity android:name=".ridi.RidiWifiSettingsActivity"
                  android:label="@string/wifi_settings"
                  android:parentActivityName=".ridi.RidiReaderSettingsActivity"
+@@ -161,6 +168,12 @@
+                 android:screenOrientation="portrait"
+                 android:theme="@style/Theme.Settings.NoActionBar"
+                 android:exported="false" />
++        <activity android:name=".ridi.RidiButtonSettingsActivity"
++                android:label="물리 버튼 설정"
++                android:parentActivityName=".ridi.RidiReaderSettingsActivity"
++                android:screenOrientation="portrait"
++                android:theme="@style/Theme.Settings.NoActionBar"
++                android:exported="false" />
+ 
+         <receiver android:name=".ridi.RidiFrontlightBootReceiver"
+                 android:exported="true">
 diff --git a/packages/apps/Settings/res/layout/ridi_refresh_dialog.xml b/packages/apps/Settings/res/layout/ridi_refresh_dialog.xml
 new file mode 100644
 index 0000000..ece5bf5
@@ -1212,8 +1432,336 @@ index 0000000..ece5bf5
 +            android:textSize="13sp" />
 +    </RadioGroup>
 +</LinearLayout>
+diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiButtonSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiButtonSettingsActivity.java
+new file mode 100644
+index 0000000..c9edcf1
+--- /dev/null
++++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiButtonSettingsActivity.java
+@@ -0,0 +1,322 @@
++/*
++ * Copyright (C) 2026 E70Q10 Android port
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ */
++package com.android.settings.ridi;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.os.Bundle;
++import android.provider.Settings;
++import android.view.LayoutInflater;
++import android.view.View;
++import android.view.ViewGroup;
++import android.widget.ArrayAdapter;
++import android.widget.CheckBox;
++import android.widget.ImageView;
++import android.widget.ListView;
++import android.widget.TextView;
++
++import com.android.settings.R;
++
++/** Dedicated E70Q10 physical button customization page (quick key, page keys, power key). */
++public class RidiButtonSettingsActivity extends Activity {
++    private static final String[] ACTION_LABELS = {
++            "사용 안 함",
++            "뒤로가기 (Back)",
++            "홈으로 이동 (Home)",
++            "최근 앱 목록 (Recents)",
++            "빠른 설정 패널 열기",
++            "전체 화면 새로고침 (GC16)",
++            "프론트라이트 On / Off 토글",
++            "화면 회전 토글 (세로 ↔ 가로)",
++            "스크린샷 저장",
++            "전원 메뉴"
++    };
++
++    private static final String[] PAGE_MODE_LABELS = {
++            "기본 페이지 키 (PAGE_UP / DOWN)",
++            "볼륨 키로 동작 (카카오페이지, 시리즈 등)",
++            "화면 터치 에뮬레이션 (화면 좌/우 탭)"
++    };
++
++    private ListView mList;
++    private RowAdapter mAdapter;
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        RidiEinkRefresh.configure(getWindow().getDecorView());
++        setContentView(R.layout.ridi_detail_settings);
++
++        final TextView back = findViewById(R.id.detail_back);
++        back.setText("물리 버튼 설정");
++        back.setOnClickListener(v -> finish());
++
++        mList = findViewById(R.id.detail_list);
++        mAdapter = new RowAdapter(buildRows());
++        mList.setAdapter(mAdapter);
++    }
++
++    @Override
++    protected void onResume() {
++        super.onResume();
++        overridePendingTransition(0, 0);
++        refresh();
++    }
++
++    @Override
++    public void finish() {
++        super.finish();
++        overridePendingTransition(0, 0);
++    }
++
++    private void refresh() {
++        if (mAdapter != null) {
++            mAdapter.replace(buildRows());
++            RidiEinkRefresh.invalidate(mList);
++        }
++    }
++
++    private Row[] buildRows() {
++        return new Row[] {
++                header("우측 퀵 버튼 (F1)"),
++                item(R.drawable.ridi_icon_page_buttons, "짧게 누름",
++                        actionLabel(getQuickShortAction()),
++                        () -> pickAction("우측 퀵 버튼 짧게 누름",
++                                "ridi_quick_key_short_action", getQuickShortAction())),
++                item(R.drawable.ridi_icon_page_buttons, "두 번 누름 (더블 클릭)",
++                        actionLabel(getQuickDoubleAction())
++                                + (getQuickDoubleAction() == 0 ? " (짧게 누름 즉시 반응)" : ""),
++                        () -> pickAction("우측 퀵 버튼 두 번 누름",
++                                "ridi_quick_key_double_action", getQuickDoubleAction())),
++                item(R.drawable.ridi_icon_page_buttons, "길게 누름",
++                        actionLabel(getQuickLongAction()),
++                        () -> pickAction("우측 퀵 버튼 길게 누름",
++                                "ridi_quick_key_long_action", getQuickLongAction())),
++
++                header("페이지 넘김 물리 버튼"),
++                item(R.drawable.ridi_icon_page_buttons, "버튼 동작 방식",
++                        PAGE_MODE_LABELS[getPageKeyMode()],
++                        this::pickPageKeyMode),
++                switchItem(R.drawable.ridi_icon_page_buttons, "상·하 방향 반전",
++                        "위쪽=다음 페이지 · 아래쪽=이전 페이지",
++                        isPageKeyInverted(), this::togglePageKeyInverted),
++                switchItem(R.drawable.ridi_icon_refresh, "화면 회전 자동 보정",
++                        "180° / 270° 회전 시 물리적 위·아래 방향 유지",
++                        isPageKeyAutoRotate(), this::togglePageKeyAutoRotate),
++                item(R.drawable.ridi_icon_page_buttons, "길게 누름 동작",
++                        actionLabel(getPageLongAction()),
++                        () -> pickAction("페이지 버튼 길게 누름",
++                                "ridi_page_key_long_action", getPageLongAction())),
++                item(R.drawable.ridi_icon_page_buttons, "상·하 동시 누름 동작",
++                        actionLabel(getPageChordAction()),
++                        () -> pickChordAction()),
++
++                header("전원 버튼"),
++                item(R.drawable.ridi_icon_shutdown, "전원 버튼 두 번 누름",
++                        actionLabel(getPowerDoubleAction()),
++                        () -> pickAction("전원 버튼 두 번 누름",
++                                "ridi_power_double_action", getPowerDoubleAction()))
++        };
++    }
++
++    private int getInt(String key, int def) {
++        return Settings.System.getInt(getContentResolver(), key, def);
++    }
++
++    private void putInt(String key, int val) {
++        Settings.System.putInt(getContentResolver(), key, val);
++    }
++
++    private int getQuickShortAction() {
++        return clampAction(getInt("ridi_quick_key_short_action", 1));
++    }
++
++    private int getQuickDoubleAction() {
++        return clampAction(getInt("ridi_quick_key_double_action", 0));
++    }
++
++    private int getQuickLongAction() {
++        return clampAction(getInt("ridi_quick_key_long_action", 4));
++    }
++
++    private int getPageKeyMode() {
++        final int legacyVol = getInt("ridi_page_key_as_volume", 0) != 0 ? 1 : 0;
++        final int mode = getInt("ridi_page_key_mode", legacyVol);
++        return Math.max(0, Math.min(PAGE_MODE_LABELS.length - 1, mode));
++    }
++
++    private boolean isPageKeyInverted() {
++        return getInt("ridi_page_key_inverted", 0) != 0;
++    }
++
++    private void togglePageKeyInverted() {
++        putInt("ridi_page_key_inverted", isPageKeyInverted() ? 0 : 1);
++        refresh();
++    }
++
++    private boolean isPageKeyAutoRotate() {
++        return getInt("ridi_page_key_auto_rotate", 0) != 0;
++    }
++
++    private void togglePageKeyAutoRotate() {
++        putInt("ridi_page_key_auto_rotate", isPageKeyAutoRotate() ? 0 : 1);
++        refresh();
++    }
++
++    private int getPageLongAction() {
++        final int legacy = getInt("ridi_page_key_long_press_refresh", 1) != 0 ? 5 : 0;
++        return clampAction(getInt("ridi_page_key_long_action", legacy));
++    }
++
++    private int getPageChordAction() {
++        final int legacy = getInt("ridi_page_key_refresh", 0) != 0 ? 5 : 0;
++        return clampAction(getInt("ridi_page_key_chord_action", legacy));
++    }
++
++    private int getPowerDoubleAction() {
++        return clampAction(getInt("ridi_power_double_action", 0));
++    }
++
++    private int clampAction(int action) {
++        return Math.max(0, Math.min(ACTION_LABELS.length - 1, action));
++    }
++
++    private String actionLabel(int action) {
++        return ACTION_LABELS[clampAction(action)];
++    }
++
++    private void pickAction(String title, String key, int current) {
++        new AlertDialog.Builder(this)
++                .setTitle(title)
++                .setSingleChoiceItems(ACTION_LABELS, clampAction(current), (dialog, which) -> {
++                    putInt(key, which);
++                    dialog.dismiss();
++                    refresh();
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private void pickChordAction() {
++        new AlertDialog.Builder(this)
++                .setTitle("상·하 동시 누름 동작")
++                .setSingleChoiceItems(ACTION_LABELS, clampAction(getPageChordAction()),
++                        (dialog, which) -> {
++                            putInt("ridi_page_key_chord_action", which);
++                            putInt("ridi_page_key_refresh", which != 0 ? 1 : 0);
++                            dialog.dismiss();
++                            refresh();
++                        })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private void pickPageKeyMode() {
++        new AlertDialog.Builder(this)
++                .setTitle("페이지 버튼 동작 방식")
++                .setSingleChoiceItems(PAGE_MODE_LABELS, getPageKeyMode(), (dialog, which) -> {
++                    putInt("ridi_page_key_mode", which);
++                    putInt("ridi_page_key_as_volume", which == 1 ? 1 : 0);
++                    dialog.dismiss();
++                    refresh();
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .show();
++    }
++
++    private static Row header(String title) {
++        return new Row(true, 0, title, null, null, null);
++    }
++
++    private static Row item(int icon, String title, String summary, Runnable action) {
++        return new Row(false, icon, title, summary, null, action);
++    }
++
++    private static Row switchItem(int icon, String title, String summary, boolean checked,
++            Runnable action) {
++        return new Row(false, icon, title, summary, checked, action);
++    }
++
++    private static final class Row {
++        final boolean isHeader;
++        final int icon;
++        final String title;
++        final String summary;
++        final Boolean checked;
++        final Runnable action;
++
++        Row(boolean isHeader, int icon, String title, String summary, Boolean checked,
++                Runnable action) {
++            this.isHeader = isHeader;
++            this.icon = icon;
++            this.title = title;
++            this.summary = summary;
++            this.checked = checked;
++            this.action = action;
++        }
++    }
++
++    private final class RowAdapter extends ArrayAdapter<Row> {
++        RowAdapter(Row[] rows) {
++            super(RidiButtonSettingsActivity.this, R.layout.ridi_setting_row);
++            setNotifyOnChange(false);
++            addAll(rows);
++        }
++
++        void replace(Row[] rows) {
++            setNotifyOnChange(false);
++            clear();
++            addAll(rows);
++            notifyDataSetChanged();
++        }
++
++        @Override
++        public int getViewTypeCount() {
++            return 2;
++        }
++
++        @Override
++        public int getItemViewType(int position) {
++            return getItem(position).isHeader ? 0 : 1;
++        }
++
++        @Override
++        public boolean isEnabled(int position) {
++            return !getItem(position).isHeader;
++        }
++
++        @Override
++        public View getView(int position, View convertView, ViewGroup parent) {
++            final Row row = getItem(position);
++            if (row.isHeader) {
++                final View view = convertView != null ? convertView
++                        : LayoutInflater.from(getContext()).inflate(
++                                R.layout.ridi_section_header, parent, false);
++                ((TextView) view.findViewById(R.id.title)).setText(row.title);
++                return view;
++            }
++            final View view = convertView != null ? convertView
++                    : LayoutInflater.from(getContext()).inflate(
++                            R.layout.ridi_setting_row, parent, false);
++            ((ImageView) view.findViewById(R.id.icon)).setImageResource(row.icon);
++            ((TextView) view.findViewById(R.id.title)).setText(row.title);
++            ((TextView) view.findViewById(R.id.summary)).setText(row.summary);
++            final CheckBox toggle = view.findViewById(R.id.toggle);
++            final View chevron = view.findViewById(R.id.chevron);
++            if (row.checked != null) {
++                toggle.setVisibility(View.VISIBLE);
++                toggle.setChecked(row.checked);
++                toggle.jumpDrawablesToCurrentState();
++                chevron.setVisibility(View.GONE);
++            } else {
++                toggle.setVisibility(View.GONE);
++                chevron.setVisibility(View.VISIBLE);
++            }
++            view.setOnClickListener(v -> row.action.run());
++            return view;
++        }
++    }
++}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..af28c5e 100644
+index 6d48c45..e7bcd73 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -14,7 +14,9 @@ import android.os.PowerManager;
@@ -1248,7 +1796,14 @@ index 6d48c45..af28c5e 100644
  
      private static final int TAB_DISPLAY = 0;
      private static final int TAB_NETWORK = 1;
-@@ -140,6 +152,8 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -137,9 +149,15 @@ public class RidiReaderSettingsActivity extends Activity {
+                 };
+             case TAB_DEVICE:
+                 return new Item[] {
++                        item(R.drawable.ridi_icon_page_buttons, "물리 버튼 설정",
++                                "우측 퀵 버튼 · 페이지 버튼 · 전원 버튼 동작",
++                                () -> startActivity(new Intent(this,
++                                        RidiButtonSettingsActivity.class))),
                          switchItem(R.drawable.ridi_icon_battery, "배터리 잔량 숫자",
                                  batteryPercentSummary(), isBatteryPercentEnabled(),
                                  this::toggleBatteryPercent),
@@ -1257,7 +1812,7 @@ index 6d48c45..af28c5e 100644
                          item(R.drawable.ridi_icon_device_info, "기기 정보",
                                  "Android 버전과 기기 상태",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_DEVICE_INFO)),
-@@ -160,6 +174,19 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -160,6 +178,19 @@ public class RidiReaderSettingsActivity extends Activity {
                          item(R.drawable.ridi_icon_sleep, "화면 꺼짐 시간",
                                  screenTimeoutSummary(),
                                  this::pickScreenTimeout),
@@ -1277,26 +1832,14 @@ index 6d48c45..af28c5e 100644
                          switchItem(R.drawable.ridi_icon_navigation, "내비게이션 바 숨기기",
                                  "끄면 일반 화면에서 표시 · 전체화면에서는 숨김",
                                  !RidiBarSettings.isAlwaysVisible(getContentResolver()), () -> {
-@@ -181,10 +208,27 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -181,10 +212,12 @@ public class RidiReaderSettingsActivity extends Activity {
                                  screensaverSummary(),
                                  () -> startActivity(new Intent(this,
                                          RidiScreensaverSettingsActivity.class))),
-+                        switchItem(R.drawable.ridi_icon_page_buttons, "물리 버튼을 볼륨 키로 동작",
-+                                "카카오페이지, 시리즈 등 서드파티 뷰어 호환",
-+                                isPageKeyAsVolume(), this::togglePageKeyAsVolume),
-+                        switchItem(R.drawable.ridi_icon_page_buttons, "물리 버튼 상·하 방향 반전",
-+                                "위쪽=다음 페이지 · 아래쪽=이전 페이지",
-+                                isPageKeyInverted(), this::togglePageKeyInverted),
-+                        switchItem(R.drawable.ridi_icon_page_buttons, "물리 버튼 길게 눌러 새로고침",
-+                                "버튼을 꾹 누르고 있으면 화면 전체 갱신",
-+                                isPageKeyLongPressEnabled(), this::togglePageKeyLongPress),
-+                        item(R.drawable.ridi_icon_page_buttons, "홈 버튼 길게 누름 동작",
-+                                homeLongPressSummary(), this::pickHomeLongPress),
-                         switchItem(R.drawable.ridi_icon_page_buttons,
-                                 "페이지 버튼 동시 누름으로 새로고침",
-                                 "상·하 버튼을 함께 누르면 화면 전체 갱신",
+-                        switchItem(R.drawable.ridi_icon_page_buttons,
+-                                "페이지 버튼 동시 누름으로 새로고침",
+-                                "상·하 버튼을 함께 누르면 화면 전체 갱신",
 -                                isPageKeyRefreshEnabled(), this::togglePageKeyRefresh)
-+                                isPageKeyRefreshEnabled(), this::togglePageKeyRefresh),
 +                        item(R.drawable.ridi_icon_refresh, "자동 전체 새로고침",
 +                                autoRefreshSummary(), this::pickAutoRefresh),
 +                        item(R.drawable.ridi_icon_refresh, "새로고침 방식",
@@ -1306,7 +1849,7 @@ index 6d48c45..af28c5e 100644
                  };
          }
      }
-@@ -375,6 +419,326 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,6 +408,300 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -1602,32 +2145,6 @@ index 6d48c45..af28c5e 100644
 +        Settings.System.putInt(getContentResolver(), "ridi_page_key_long_press_refresh",
 +                isPageKeyLongPressEnabled() ? 0 : 1);
 +        showTab(TAB_DISPLAY);
-+    }
-+
-+    private int getHomeLongPressAction() {
-+        return Settings.System.getInt(getContentResolver(), "ridi_home_long_press_action", 0);
-+    }
-+
-+    private String homeLongPressSummary() {
-+        final int act = getHomeLongPressAction();
-+        if (act == 0) return "전체 화면 새로고침 (GC16 기본값)";
-+        if (act == 1) return "프론트라이트 On / Off 토글";
-+        return "기본 시스템 동작 (Google 어시스턴트)";
-+    }
-+
-+    private void pickHomeLongPress() {
-+        final String[] labels = {"전체 화면 새로고침 (GC16 기본값)", "프론트라이트 On / Off 토글", "기본 시스템 동작 (어시스턴트)"};
-+        final int checked = Math.min(2, Math.max(0, getHomeLongPressAction()));
-+        new AlertDialog.Builder(this)
-+                .setTitle("홈 버튼 길게 누름 동작")
-+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-+                    Settings.System.putInt(getContentResolver(),
-+                            "ridi_home_long_press_action", which);
-+                    dialog.dismiss();
-+                    showTab(TAB_DISPLAY);
-+                })
-+                .setNegativeButton(android.R.string.cancel, null)
-+                .show();
 +    }
 +
      private void confirmReboot() {
