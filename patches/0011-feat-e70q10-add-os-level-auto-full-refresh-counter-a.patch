@@ -1431,10 +1431,10 @@ index 0000000..ece5bf5
 +</LinearLayout>
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiButtonSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiButtonSettingsActivity.java
 new file mode 100644
-index 0000000..c9edcf1
+index 0000000..fee3c34
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiButtonSettingsActivity.java
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,332 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -1480,6 +1480,7 @@ index 0000000..c9edcf1
 +
 +    private ListView mList;
 +    private RowAdapter mAdapter;
++    private boolean mHasResumed;
 +
 +    @Override
 +    protected void onCreate(Bundle savedInstanceState) {
@@ -1500,7 +1501,16 @@ index 0000000..c9edcf1
 +    protected void onResume() {
 +        super.onResume();
 +        overridePendingTransition(0, 0);
-+        refresh();
++        if (mHasResumed) {
++            refresh();
++        }
++        mHasResumed = true;
++    }
++
++    @Override
++    protected void onPause() {
++        super.onPause();
++        overridePendingTransition(0, 0);
 +    }
 +
 +    @Override
@@ -1758,7 +1768,7 @@ index 0000000..c9edcf1
 +    }
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..e7bcd73 100644
+index 6d48c45..1c14708 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -14,7 +14,9 @@ import android.os.PowerManager;
@@ -1793,14 +1803,19 @@ index 6d48c45..e7bcd73 100644
  
      private static final int TAB_DISPLAY = 0;
      private static final int TAB_NETWORK = 1;
-@@ -137,9 +149,15 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -137,9 +149,20 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_DEVICE:
                  return new Item[] {
 +                        item(R.drawable.ridi_icon_page_buttons, "물리 버튼 설정",
 +                                "우측 퀵 버튼 · 페이지 버튼 · 전원 버튼 동작",
-+                                () -> startActivity(new Intent(this,
-+                                        RidiButtonSettingsActivity.class))),
++                                () -> {
++                                    final Intent intent = new Intent(this,
++                                            RidiButtonSettingsActivity.class);
++                                    intent.addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);
++                                    startActivity(intent);
++                                    overridePendingTransition(0, 0);
++                                }),
                          switchItem(R.drawable.ridi_icon_battery, "배터리 잔량 숫자",
                                  batteryPercentSummary(), isBatteryPercentEnabled(),
                                  this::toggleBatteryPercent),
@@ -1809,7 +1824,7 @@ index 6d48c45..e7bcd73 100644
                          item(R.drawable.ridi_icon_device_info, "기기 정보",
                                  "Android 버전과 기기 상태",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_DEVICE_INFO)),
-@@ -160,6 +178,19 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -160,6 +183,19 @@ public class RidiReaderSettingsActivity extends Activity {
                          item(R.drawable.ridi_icon_sleep, "화면 꺼짐 시간",
                                  screenTimeoutSummary(),
                                  this::pickScreenTimeout),
@@ -1829,7 +1844,7 @@ index 6d48c45..e7bcd73 100644
                          switchItem(R.drawable.ridi_icon_navigation, "내비게이션 바 숨기기",
                                  "끄면 일반 화면에서 표시 · 전체화면에서는 숨김",
                                  !RidiBarSettings.isAlwaysVisible(getContentResolver()), () -> {
-@@ -181,10 +212,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -181,10 +217,12 @@ public class RidiReaderSettingsActivity extends Activity {
                                  screensaverSummary(),
                                  () -> startActivity(new Intent(this,
                                          RidiScreensaverSettingsActivity.class))),
@@ -1846,7 +1861,7 @@ index 6d48c45..e7bcd73 100644
                  };
          }
      }
-@@ -375,6 +408,300 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,6 +413,300 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
