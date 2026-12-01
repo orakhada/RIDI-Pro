@@ -21,7 +21,7 @@ index bfdca2f..4d6d6d8 100644
                  <category android:name="android.intent.category.HOME" />
                  <category android:name="android.intent.category.DEFAULT" />
 diff --git a/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java b/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java
-index fcff9bb..ec78b68 100644
+index fcff9bb..12bded9 100644
 --- a/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java
 +++ b/device/ridi/e70q10/paper_launcher/src/com/ridi/paperlauncher/PaperHomeActivity.java
 @@ -9,6 +9,7 @@ import android.content.DialogInterface;
@@ -40,7 +40,23 @@ index fcff9bb..ec78b68 100644
  import android.text.TextPaint;
  import android.text.TextUtils;
  import android.text.format.DateFormat;
-@@ -85,9 +87,19 @@ public final class PaperHomeActivity extends Activity {
+@@ -51,12 +53,14 @@ public final class PaperHomeActivity extends Activity {
+     private static final int BAR_APPEARANCE = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+             | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+     private ShelfView shelf;
++    private boolean loadedUnlocked;
+     private final BroadcastReceiver changes = new BroadcastReceiver() {
+         @Override public void onReceive(Context context, Intent intent) {
+             String action = intent.getAction();
+             if (Intent.ACTION_PACKAGE_ADDED.equals(action)
+                     || Intent.ACTION_PACKAGE_REMOVED.equals(action)
+-                    || Intent.ACTION_PACKAGE_CHANGED.equals(action)) {
++                    || Intent.ACTION_PACKAGE_CHANGED.equals(action)
++                    || Intent.ACTION_USER_UNLOCKED.equals(action)) {
+                 shelf.loadApps();
+             } else {
+                 shelf.invalidate();
+@@ -85,13 +89,31 @@ public final class PaperHomeActivity extends Activity {
          clock.addAction(Intent.ACTION_TIME_CHANGED);
          clock.addAction(Intent.ACTION_TIMEZONE_CHANGED);
          clock.addAction(Intent.ACTION_LOCALE_CHANGED);
@@ -48,10 +64,14 @@ index fcff9bb..ec78b68 100644
          registerReceiver(changes, clock);
      }
  
++    private boolean isUserUnlocked() {
++        UserManager um = (UserManager) getSystemService(Context.USER_SERVICE);
++        return um != null && um.isUserUnlocked();
++    }
++
 +    SharedPreferences getPrefs() {
 +        Context ctx = createDeviceProtectedStorageContext();
-+        UserManager um = (UserManager) getSystemService(Context.USER_SERVICE);
-+        if (um != null && um.isUserUnlocked()) {
++        if (isUserUnlocked()) {
 +            ctx.moveSharedPreferencesFrom(this, getLocalClassName());
 +        }
 +        return ctx.getSharedPreferences(getLocalClassName(), MODE_PRIVATE);
@@ -60,7 +80,23 @@ index fcff9bb..ec78b68 100644
      @Override protected void onResume() {
          super.onResume();
          getWindow().getDecorView().setSystemUiVisibility(BAR_APPEARANCE);
-@@ -204,7 +216,7 @@ public final class PaperHomeActivity extends Activity {
+-        shelf.invalidate();
++        if (!loadedUnlocked && isUserUnlocked()) {
++            shelf.loadApps();
++        } else {
++            shelf.invalidate();
++        }
+     }
+ 
+     @Override protected void onPause() {
+@@ -198,13 +220,14 @@ public final class PaperHomeActivity extends Activity {
+         }
+ 
+         void loadApps() {
++            loadedUnlocked = isUserUnlocked();
+             PackageManager pm = getPackageManager();
+             Intent query = new Intent(Intent.ACTION_MAIN);
+             query.addCategory(Intent.CATEGORY_LAUNCHER);
              List<ResolveInfo> found = pm.queryIntentActivities(query, 0);
              ArrayList<App> updated = new ArrayList<>(found.size());
              ArrayList<App> hidden = new ArrayList<>();
@@ -69,7 +105,7 @@ index fcff9bb..ec78b68 100644
                      .getStringSet("hidden_apps", Collections.<String>emptySet());
              for (ResolveInfo info : found) {
                  if (info.activityInfo == null
-@@ -248,7 +260,7 @@ public final class PaperHomeActivity extends Activity {
+@@ -248,7 +271,7 @@ public final class PaperHomeActivity extends Activity {
              }
              Set<String> placed = new HashSet<>();
              try {
@@ -78,7 +114,7 @@ index fcff9bb..ec78b68 100644
                          .getString("app_order", "[]"));
                  for (int i = 0; i < order.length() && i < 500; i++) {
                      String key = order.isNull(i) ? null : order.optString(i, null);
-@@ -274,7 +286,7 @@ public final class PaperHomeActivity extends Activity {
+@@ -274,7 +297,7 @@ public final class PaperHomeActivity extends Activity {
              }
              // Reordering is infrequent; commit before returning so a quick
              // suspend or power-off cannot lose the new shelf arrangement.
@@ -87,7 +123,7 @@ index fcff9bb..ec78b68 100644
          }
  
          private boolean cancelMove() {
-@@ -512,11 +524,11 @@ public final class PaperHomeActivity extends Activity {
+@@ -512,11 +535,11 @@ public final class PaperHomeActivity extends Activity {
                                          movingApp = app;
                                          invalidate();
                                      } else if (which == 1) {
@@ -101,7 +137,7 @@ index fcff9bb..ec78b68 100644
                                                  .putStringSet("hidden_apps", names).apply();
                                          loadApps();
                                      } else {
-@@ -545,10 +557,10 @@ public final class PaperHomeActivity extends Activity {
+@@ -545,10 +568,10 @@ public final class PaperHomeActivity extends Activity {
                      .setTitle("숨긴 앱 다시 표시")
                      .setItems(labels, new DialogInterface.OnClickListener() {
                          @Override public void onClick(DialogInterface whichDialog, int which) {
