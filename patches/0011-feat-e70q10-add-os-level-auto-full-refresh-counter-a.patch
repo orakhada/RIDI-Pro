@@ -2406,7 +2406,7 @@ index 95d735b..8bdbda9 100644
      @Override public void swipeLeft() { moveCursor(-1); }
      @Override public void swipeRight() { moveCursor(1); }
 diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..2862891 100644
+index ed65de8..0f503ba 100644
 --- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 +++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 @@ -139,6 +139,7 @@ struct fb_context_t {
@@ -2430,7 +2430,7 @@ index ed65de8..2862891 100644
              !sleep_request;
      const bool explicit_damage = ctx->epdc_damage_valid;
      const bool explicit_no_damage = ctx->epdc_damage_none;
-@@ -1411,7 +1412,31 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1411,7 +1412,36 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          full_refresh = true;
      }
  
@@ -2438,12 +2438,17 @@ index ed65de8..2862891 100644
 +    if (panel_cleanup) {
 +        ctx->epdc_page_turn_count = 0;
 +    } else if (ctx->epdc_shadow_valid && !sleep_request && region_count > 0) {
++        epdc_region_t dirty_span = {0, 0, 0, 0};
 +        unsigned long changed_pixels = 0;
 +        for (int i = 0; i < region_count; ++i) {
++            union_epdc_region(&dirty_span, &regions[i]);
 +            changed_pixels += (unsigned long)regions[i].width * regions[i].height;
 +        }
++        const unsigned long span_pixels =
++                (unsigned long)dirty_span.width * dirty_span.height;
 +        const unsigned long panel_pixels = (unsigned long)width * height;
-+        if (changed_pixels * 100 >= panel_pixels * 35) {
++        if (span_pixels * 100 >= panel_pixels * 25 &&
++            changed_pixels * 100 >= panel_pixels * 3) {
 +            char auto_count_str[PROPERTY_VALUE_MAX];
 +            property_get("sys.ridi.epd.auto_refresh_count", auto_count_str, "5");
 +            const int auto_count = (int)strtol(auto_count_str, NULL, 10);
@@ -2463,7 +2468,7 @@ index ed65de8..2862891 100644
      if (panel_cleanup) {
          regions[0].left = 0;
          regions[0].top = 0;
-@@ -1421,7 +1446,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1421,7 +1451,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          /* A failed ioctl must leave the next post on the same cleanup path. */
          ctx->epdc_shadow_valid = false;
          full_refresh = true;
@@ -2471,7 +2476,7 @@ index ed65de8..2862891 100644
      }
  
      /*
-@@ -1462,7 +1486,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1462,7 +1491,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       */
      int waveform;
      if (panel_cleanup) {
