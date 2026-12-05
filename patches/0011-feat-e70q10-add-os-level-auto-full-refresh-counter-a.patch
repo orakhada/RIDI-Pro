@@ -43,6 +43,18 @@ index bf992bd..7d918f0 100644
  #define MXCFB_UPDATE_SCREEN _IOW('F', 0x100, struct mxcfb_buffer)
  #endif
  /* WARNING: DO NOT EDIT, AUTO-GENERATED CODE - SEE TOP FOR INSTRUCTIONS */
+diff --git a/device/ridi/e70q10/BoardConfig.mk b/device/ridi/e70q10/BoardConfig.mk
+index 2250ecb..770e884 100644
+--- a/device/ridi/e70q10/BoardConfig.mk
++++ b/device/ridi/e70q10/BoardConfig.mk
+@@ -25,6 +25,7 @@ TARGET_HAVE_VIV_HWCOMPOSER := false
+ PREBUILT_FSL_IMX_GPU := false
+ NUM_FRAMEBUFFER_SURFACE_BUFFERS := 3
+ TARGET_USE_PAN_DISPLAY := true
++MALLOC_SVELTE := true
+ # Keep the legacy gralloc0 allocator in SurfaceFlinger. Its HW_FB page
+ # allocator and passthrough mapper must share one module instance so
+ # registerBuffer()/unregisterBuffer() describe the real BufferQueue lifetime.
 diff --git a/device/ridi/e70q10/cyttsp5_mt.idc b/device/ridi/e70q10/cyttsp5_mt.idc
 index e33a4d7..f04d06b 100644
 --- a/device/ridi/e70q10/cyttsp5_mt.idc
@@ -101,7 +113,7 @@ index d84506b..af48e1e 100644
  PRODUCT_PROPERTY_OVERRIDES += \
      ro.config.low_ram=true \
 diff --git a/device/ridi/e70q10/e70q10_reader_base.mk b/device/ridi/e70q10/e70q10_reader_base.mk
-index bf7071f..71db28f 100644
+index bf7071f..818d375 100644
 --- a/device/ridi/e70q10/e70q10_reader_base.mk
 +++ b/device/ridi/e70q10/e70q10_reader_base.mk
 @@ -36,6 +36,7 @@ PRODUCT_PACKAGES += \
@@ -112,8 +124,16 @@ index bf7071f..71db28f 100644
      MtpDocumentsProvider \
      PacProcessor \
      PackageInstaller \
+@@ -67,7 +68,6 @@ PRODUCT_SYSTEM_SERVER_APPS += \
+ PRODUCT_PACKAGES += \
+     audio.primary.default \
+     local_time.default \
+-    power.default \
+     librs_jni
+ 
+ # Ship the complete stock sleep-image collection inside the read-only system image.
 diff --git a/device/ridi/e70q10/e70q10_reference.mk b/device/ridi/e70q10/e70q10_reference.mk
-index 2fe4f5c..ef230a0 100644
+index 2fe4f5c..97c5baa 100644
 --- a/device/ridi/e70q10/e70q10_reference.mk
 +++ b/device/ridi/e70q10/e70q10_reference.mk
 @@ -4,6 +4,11 @@
@@ -138,7 +158,7 @@ index 2fe4f5c..ef230a0 100644
      android.hardware.wifi@1.0-service \
      wificond \
      wpa_supplicant \
-@@ -104,15 +112,11 @@ PRODUCT_PROPERTY_OVERRIDES += \
+@@ -104,15 +112,26 @@ PRODUCT_PROPERTY_OVERRIDES += \
      dalvik.vm.dex2oat-filter=speed-profile \
      dalvik.vm.dex2oat-threads=1 \
      dalvik.vm.image-dex2oat-threads=1 \
@@ -149,6 +169,21 @@ index 2fe4f5c..ef230a0 100644
 -    dalvik.vm.heapconcurrentstart=2m \
 -    dalvik.vm.heapminfree=512k \
 -    dalvik.vm.heapmaxfree=4m \
++    dalvik.vm.usejit=true \
++    dalvik.vm.usejitprofiles=true \
++    dalvik.vm.dex2oat-minidebuginfo=false \
++    dalvik.vm.dex2oat-swap=false \
++    pm.dexopt.install=quicken \
++    pm.dexopt.bg-dexopt=speed-profile \
++    config.disable_bluetooth=true \
++    config.disable_cameraservice=true \
++    config.disable_consumerir=true \
++    config.disable_vrmanager=true \
++    config.disable_samplingprof=true \
++    config.disable_serial=true \
++    config.disable_rtt=true \
++    config.disable_mediaproj=true \
++    config.disable_trustmanager=true \
 +    net.dns.cache_size=512 \
 +    net.dns.cache_ttl=600 \
      ro.logd.size=64K \
@@ -157,12 +192,33 @@ index 2fe4f5c..ef230a0 100644
      wifi.supplicant_scan_interval=300
  
  ifeq ($(E70Q10_GRAPHICS_BACKEND),mesa)
+diff --git a/device/ridi/e70q10/fstab.E70Q10 b/device/ridi/e70q10/fstab.E70Q10
+index f84b9b8..502192c 100644
+--- a/device/ridi/e70q10/fstab.E70Q10
++++ b/device/ridi/e70q10/fstab.E70Q10
+@@ -7,8 +7,8 @@
+ # mmcblk0p8: vendor (256MB)
+ /dev/block/mmcblk0p5  /system  ext4  ro,barrier=1                         wait
+ /dev/block/mmcblk0p8  /vendor  ext4  ro,barrier=1                         wait
+-/dev/block/mmcblk0p7  /data    ext4  noatime,nosuid,nodev,errors=panic    wait,check
+-/dev/block/mmcblk0p6  /cache   ext4  noatime,nosuid,nodev,errors=panic    wait,check
++/dev/block/mmcblk0p7  /data    ext4  noatime,nodiratime,nosuid,nodev,errors=panic    wait,check
++/dev/block/mmcblk0p6  /cache   ext4  noatime,nodiratime,nosuid,nodev,errors=panic    wait,check
+ 
+ # zram swap. The board has 1 GB of DDR and no GMS, and CONFIG_SWAP/CONFIG_ZRAM/
+ # CONFIG_ZSMALLOC are already enabled in e70q10_defconfig, so no kernel change
 diff --git a/device/ridi/e70q10/init.E70Q10.rc b/device/ridi/e70q10/init.E70Q10.rc
-index a15cd8a..4404436 100644
+index a15cd8a..e0a5da2 100644
 --- a/device/ridi/e70q10/init.E70Q10.rc
 +++ b/device/ridi/e70q10/init.E70Q10.rc
-@@ -31,11 +31,13 @@ on post-fs
+@@ -29,13 +29,19 @@ on post-fs
+     # kernel build picks up the defconfig change.
+     write /sys/block/zram0/comp_algorithm lz4
      swapon_all /fstab.E70Q10
++    write /sys/block/zram0/queue/read_ahead_kb 0
++    write /sys/block/zram0/queue/iostats 0
++    write /sys/block/zram0/queue/add_random 0
++    write /sys/block/zram0/queue/nomerges 2
      # The RTL8189FTV is an SDIO device. Load its vendor module before Android's
      # Wi-Fi services start so WifiNative can discover wlan0.
 -    insmod /vendor/lib/modules/8189fs.ko rtw_power_mgnt=0 rtw_enusbss=0
@@ -176,7 +232,7 @@ index a15cd8a..4404436 100644
  
  on boot
      # i.MX6SoloLite has no 3D GPU. Match NXP's 6SL EVK policy and keep
-@@ -72,28 +74,60 @@ on boot
+@@ -72,43 +78,102 @@ on boot
      # They only exist once the governor is selected, hence the ordering below.
      write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor interactive
  
@@ -231,32 +287,61 @@ index a15cd8a..4404436 100644
 +    write /proc/sys/kernel/sched_latency_ns 6000000
 +    write /proc/sys/kernel/sched_min_granularity_ns 1500000
 +    write /proc/sys/kernel/sched_wakeup_granularity_ns 2000000
++    write /proc/sys/kernel/sched_autogroup_enabled 0
++    write /proc/sys/kernel/sched_child_runs_first 1
++    write /proc/sys/kernel/timer_migration 0
 +
-+    # eMMC storage I/O scheduler and random-read tuning
++    # eMMC and external SD storage I/O scheduler and random-read tuning
      write /sys/block/mmcblk0/queue/scheduler deadline
 -    write /sys/block/mmcblk0/queue/read_ahead_kb 512
 +    write /sys/block/mmcblk0/queue/read_ahead_kb 128
 +    write /sys/block/mmcblk0/queue/iostats 0
 +    write /sys/block/mmcblk0/queue/add_random 0
++    write /sys/block/mmcblk0/queue/rotational 0
++    write /sys/block/mmcblk0/queue/nr_requests 64
++    write /sys/block/mmcblk0/queue/iosched/read_expire 150
++    write /sys/block/mmcblk0/queue/iosched/write_expire 2000
++    write /sys/block/mmcblk0/queue/iosched/writes_starved 4
++    write /sys/block/mmcblk0/queue/iosched/front_merges 0
++    write /sys/block/mmcblk0/queue/iosched/fifo_batch 8
  
 -    # Virtual Memory, Cache, and LMK tuning (optimized for 512MB ZRAM + 1GB RAM)
 -    write /proc/sys/vm/swappiness 80
 -    write /proc/sys/vm/vfs_cache_pressure 60
++    write /sys/block/mmcblk1/queue/scheduler deadline
++    write /sys/block/mmcblk1/queue/read_ahead_kb 128
++    write /sys/block/mmcblk1/queue/iostats 0
++    write /sys/block/mmcblk1/queue/add_random 0
++    write /sys/block/mmcblk1/queue/rotational 0
++    write /sys/block/mmcblk1/queue/nr_requests 64
++    write /sys/block/mmcblk1/queue/iosched/read_expire 150
++    write /sys/block/mmcblk1/queue/iosched/write_expire 2000
++    write /sys/block/mmcblk1/queue/iosched/writes_starved 4
++    write /sys/block/mmcblk1/queue/iosched/front_merges 0
++    write /sys/block/mmcblk1/queue/iosched/fifo_batch 8
++
 +    # Virtual Memory, Cache, and LMK tuning (optimized for 512MB LZ4 ZRAM + 1GB RAM)
 +    write /proc/sys/vm/swappiness 85
 +    write /proc/sys/vm/vfs_cache_pressure 80
      write /proc/sys/vm/page-cluster 0
 +    write /proc/sys/vm/stat_interval 10
++    write /proc/sys/vm/extra_free_kbytes 12288
      write /proc/sys/vm/dirty_background_ratio 5
      write /proc/sys/vm/dirty_ratio 10
++    write /proc/sys/vm/dirty_expire_centisecs 1000
++    write /proc/sys/vm/dirty_writeback_centisecs 500
      write /sys/module/lowmemorykiller/parameters/minfree "8192,10240,12288,14336,16384,20480"
-@@ -101,14 +135,12 @@ on boot
++    write /sys/module/lowmemorykiller/parameters/debug_level 0
+ 
      # Network buffer and TCP tuning for reliable e-book downloads
      write /proc/sys/net/core/rmem_max 1048576
      write /proc/sys/net/core/wmem_max 1048576
 +    write /proc/sys/net/ipv4/tcp_sack 1
 +    write /proc/sys/net/ipv4/tcp_tw_reuse 1
 +    write /proc/sys/net/ipv4/tcp_fin_timeout 15
++    write /proc/sys/net/ipv4/tcp_slow_start_after_idle 0
++    write /proc/sys/net/ipv4/tcp_fastopen 3
++    write /proc/sys/net/ipv4/tcp_no_metrics_save 1
  
 -on early-suspend
 -    # Lock CPU to lowest OPP (396MHz) on screen off to maximize standby battery
@@ -270,7 +355,7 @@ index a15cd8a..4404436 100644
  
  on property:sys.boot_completed=1
      start e70q10_eink_defaults
-@@ -116,6 +148,10 @@ on property:sys.boot_completed=1
+@@ -116,6 +181,11 @@ on property:sys.boot_completed=1
      stop cameraserver
      stop drm
      stop mediadrm
@@ -278,10 +363,11 @@ index a15cd8a..4404436 100644
 +    stop mediaextractor
 +    stop mediametrics
 +    stop mediacodec
++    stop storaged
  
  service e70q10_eink_defaults /system/bin/sh /system/bin/e70q10-eink-settings
      class late_start
-@@ -176,3 +212,33 @@ on property:sys.ridi.root_restart_adb=1 && property:init.svc.adbd=running
+@@ -176,3 +246,33 @@ on property:sys.ridi.root_restart_adb=1 && property:init.svc.adbd=running
  
  on property:sys.ridi.root_restart_adb=1 && property:init.svc.adbd=stopped
      setprop sys.ridi.root_restart_adb 0
@@ -336,7 +422,7 @@ index 2104551..6963c45 100644
          <name>android.hardware.wifi</name>
          <transport>hwbinder</transport>
 diff --git a/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml b/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml
-index 63caf74..934e192 100644
+index 63caf74..4e559cb 100644
 --- a/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml
 +++ b/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml
 @@ -1,5 +1,9 @@
@@ -349,6 +435,17 @@ index 63caf74..934e192 100644
      <bool name="config_disableLockscreenByDefault">true</bool>
      <bool name="config_ridiStockShutdownConfirmation">true</bool>
      <!-- Avoid dimming the full E Ink screen behind default dialogs. -->
+@@ -33,6 +37,10 @@
+     <bool name="config_voice_capable">false</bool>
+     <bool name="config_sms_capable">false</bool>
+     <bool name="config_bluetooth_default_profiles">false</bool>
++    <bool name="config_enableAutoPowerModes">true</bool>
++    <bool name="config_dreamsSupported">false</bool>
++    <bool name="config_enableTranslucentDecor">false</bool>
++    <bool name="config_enableFusedLocationOverlay">false</bool>
+ 
+     <!-- PAPER exposes power off only. SystemUI appends the explicit cancel row. -->
+     <string-array translatable="false" name="config_globalActionsList">
 diff --git a/device/ridi/e70q10/paper_launcher/AndroidManifest.xml b/device/ridi/e70q10/paper_launcher/AndroidManifest.xml
 index bfdca2f..4d6d6d8 100644
 --- a/device/ridi/e70q10/paper_launcher/AndroidManifest.xml
@@ -65405,10 +65502,10 @@ index 0000000..711fa24
 +include $(BUILD_PACKAGE)
 diff --git a/device/ridi/e70q10/lite_launcher/AndroidManifest.xml b/device/ridi/e70q10/lite_launcher/AndroidManifest.xml
 new file mode 100644
-index 0000000..3616425
+index 0000000..4f63b98
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/AndroidManifest.xml
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,33 @@
 +<?xml version="1.0" encoding="utf-8"?>
 +<manifest xmlns:android="http://schemas.android.com/apk/res/android"
 +    package="com.ridi.litelauncher"
@@ -65419,6 +65516,8 @@ index 0000000..3616425
 +    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 +    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 +    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
++    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
 +
 +    <application
 +        android:label="@string/app_name"
@@ -65452,12 +65551,13 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..4a2e739
+index 0000000..7ba4270
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
-@@ -0,0 +1,3114 @@
+@@ -0,0 +1,3705 @@
 +package com.ridi.litelauncher;
 +
++import android.Manifest;
 +import android.app.Activity;
 +import android.app.ActivityManager;
 +import android.app.AlertDialog;
@@ -65495,6 +65595,7 @@ index 0000000..4a2e739
 +import android.os.PowerManager;
 +import android.os.Process;
 +import android.os.StatFs;
++import android.os.SystemClock;
 +import android.os.UserManager;
 +import android.provider.Settings;
 +import android.text.Editable;
@@ -65520,7 +65621,17 @@ index 0000000..4a2e739
 +import org.json.JSONException;
 +import org.json.JSONObject;
 +
++import java.io.ByteArrayOutputStream;
++import java.io.DataInputStream;
++import java.io.DataOutputStream;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.nio.ByteBuffer;
++import java.nio.charset.StandardCharsets;
 +import java.text.Collator;
++import java.util.Arrays;
 +import java.util.ArrayList;
 +import java.util.Calendar;
 +import java.util.Collections;
@@ -65599,6 +65710,40 @@ index 0000000..4a2e739
 +    private static final String PREF_SHOW_DOCK = "show_dock";
 +    private static final String PREF_APP_ALIASES = "app_aliases";
 +    private static final String PREF_SHOW_BIG_CLOCK_STATUS = "show_big_clock_status";
++    private static final String PREF_CACHED_APP_LIST = "cached_app_list";
++    private static final String PREF_RECENT_APPS = "recent_apps";
++    private static final String PREF_TOP_BAR_MASK = "top_bar_mask";
++    private static final String PREF_DOUBLE_TAP_ACTION = "double_tap_action";
++
++    private static final int TOP_BIT_LIGHT = 1 << 0;
++    private static final int TOP_BIT_WAVEFORM = 1 << 1;
++    private static final int TOP_BIT_WIFI = 1 << 2;
++    private static final int TOP_BIT_CPU = 1 << 3;
++    private static final int TOP_BIT_RAM = 1 << 4;
++    private static final int TOP_BIT_BATTERY = 1 << 5;
++    private static final int TOP_BIT_SETTINGS = 1 << 6;
++    private static final int TOP_BAR_DEFAULT_MASK = 0x7F;
++    private static final String[] TOP_BAR_ITEM_LABELS = {
++            "조명 (프론트라이트)",
++            "새로고침 방식 (EPD)",
++            "Wi-Fi",
++            "CPU 성능 모드",
++            "RAM 정리",
++            "배터리",
++            "런처 설정 (톱니)"
++    };
++    private static final String[] DOUBLE_TAP_LABELS = {
++            "사용 안 함",
++            "화면 끄기 (슬립)",
++            "화면 전체 새로고침"
++    };
++    private static final int MAX_RECENT_APPS = 5;
++    private static final int ICON_CACHE_MAGIC = 0x52494331;
++    private static final int ICON_CACHE_MAX_FILES = 160;
++    private static final int REQ_STORAGE_PERM = 401;
++    private static final int BACKUP_ACTION_EXPORT = 1;
++    private static final int BACKUP_ACTION_IMPORT = 2;
++    private static final String BACKUP_FILE_NAME = "RidiLiteLauncher_backup.json";
 +    private static final int MAX_DOCK_APPS = 5;
 +
 +    private static final char[] HANGUL_CHOSUNG = {
@@ -65651,6 +65796,7 @@ index 0000000..4a2e739
 +    private boolean frontlightObserverRegistered;
 +    private boolean cpuProfileObserverRegistered;
 +    private boolean waveformObserverRegistered;
++    private int pendingBackupAction;
 +
 +    private final ContentObserver frontlightObserver = new ContentObserver(mainHandler) {
 +        @Override
@@ -65751,6 +65897,7 @@ index 0000000..4a2e739
 +
 +        homeView = new LiteHomeView(this);
 +        homeView.reloadPrefs();
++        homeView.hydrateCachedApps();
 +        setContentView(homeView);
 +        homeView.loadAppsAsync();
 +
@@ -66025,6 +66172,8 @@ index 0000000..4a2e739
 +        private boolean showGridBorders = true;
 +        private boolean showDock = true;
 +        private boolean showBigClockStatus = true;
++        private int topBarMask = TOP_BAR_DEFAULT_MASK;
++        private int doubleTapAction = 0;
 +
 +        private int page;
 +        private int targetIconPx = 64;
@@ -66048,6 +66197,9 @@ index 0000000..4a2e739
 +
 +        private int downX;
 +        private int downY;
++        private long lastEmptyTapMs;
++        private int lastEmptyTapX;
++        private int lastEmptyTapY;
 +        private int pressedTarget = TARGET_NONE;
 +        private int pressedSlot = -1;
 +        private boolean tracking;
@@ -66139,6 +66291,8 @@ index 0000000..4a2e739
 +            showGridBorders = prefs.getBoolean(PREF_GRID_BORDERS, true);
 +            showDock = prefs.getBoolean(PREF_SHOW_DOCK, true);
 +            showBigClockStatus = prefs.getBoolean(PREF_SHOW_BIG_CLOCK_STATUS, true);
++            topBarMask = prefs.getInt(PREF_TOP_BAR_MASK, TOP_BAR_DEFAULT_MASK) & TOP_BAR_DEFAULT_MASK;
++            doubleTapAction = clamp(prefs.getInt(PREF_DOUBLE_TAP_ACTION, 0), 0, 2);
 +            updateLabelPaint();
 +        }
 +
@@ -66485,25 +66639,62 @@ index 0000000..4a2e739
 +            int x = w - padR;
 +            int btnTop = 0;
 +            int btnBottom = (layoutStyle == LAYOUT_BIG_CLOCK) ? stripH : headerH;
-+            settingsBtnRect.set(x - settingsW, btnTop, x, btnBottom);
-+            x -= settingsW;
-+            batteryRect.set(x - batteryW, btnTop, x, btnBottom);
-+            x -= batteryW;
-+            cleanBtnRect.set(x - cleanW, btnTop, x, btnBottom);
-+            x -= cleanW;
-+            cpuBtnRect.set(x - cpuW, btnTop, x, btnBottom);
-+            x -= cpuW;
-+            wifiBtnRect.set(x - wifiW, btnTop, x, btnBottom);
-+            x -= wifiW;
-+            waveformBtnRect.set(x - waveformW, btnTop, x, btnBottom);
-+            x -= waveformW;
-+            lightBtnRect.set(x - lightW, btnTop, x, btnBottom);
++            int leftMostBtn = w - padR;
++
++            if ((topBarMask & TOP_BIT_SETTINGS) != 0) {
++                settingsBtnRect.set(x - settingsW, btnTop, x, btnBottom);
++                x -= settingsW;
++                leftMostBtn = settingsBtnRect.left;
++            } else {
++                settingsBtnRect.setEmpty();
++            }
++            if ((topBarMask & TOP_BIT_BATTERY) != 0) {
++                batteryRect.set(x - batteryW, btnTop, x, btnBottom);
++                x -= batteryW;
++                leftMostBtn = batteryRect.left;
++            } else {
++                batteryRect.setEmpty();
++            }
++            if ((topBarMask & TOP_BIT_RAM) != 0) {
++                cleanBtnRect.set(x - cleanW, btnTop, x, btnBottom);
++                x -= cleanW;
++                leftMostBtn = cleanBtnRect.left;
++            } else {
++                cleanBtnRect.setEmpty();
++            }
++            if ((topBarMask & TOP_BIT_CPU) != 0) {
++                cpuBtnRect.set(x - cpuW, btnTop, x, btnBottom);
++                x -= cpuW;
++                leftMostBtn = cpuBtnRect.left;
++            } else {
++                cpuBtnRect.setEmpty();
++            }
++            if ((topBarMask & TOP_BIT_WIFI) != 0) {
++                wifiBtnRect.set(x - wifiW, btnTop, x, btnBottom);
++                x -= wifiW;
++                leftMostBtn = wifiBtnRect.left;
++            } else {
++                wifiBtnRect.setEmpty();
++            }
++            if ((topBarMask & TOP_BIT_WAVEFORM) != 0) {
++                waveformBtnRect.set(x - waveformW, btnTop, x, btnBottom);
++                x -= waveformW;
++                leftMostBtn = waveformBtnRect.left;
++            } else {
++                waveformBtnRect.setEmpty();
++            }
++            if ((topBarMask & TOP_BIT_LIGHT) != 0) {
++                lightBtnRect.set(x - lightW, btnTop, x, btnBottom);
++                x -= lightW;
++                leftMostBtn = lightBtnRect.left;
++            } else {
++                lightBtnRect.setEmpty();
++            }
 +
 +            if (layoutStyle == LAYOUT_BIG_CLOCK) {
 +                clockRect.set(0, stripH, w, headerH);
 +            } else {
-+                clockRect.set(0, 0, Math.max(0, lightBtnRect.left - Math.round(6f * density)),
-+                        headerH);
++                clockRect.set(0, 0, Math.max(0, leftMostBtn - Math.round(6f * density)), headerH);
 +            }
 +
 +            int sideW = Math.round(56f * density);
@@ -66678,6 +66869,56 @@ index 0000000..4a2e739
 +            loadAppsAsync();
 +        }
 +
++        void hydrateCachedApps() {
++            String json = getPrefs().getString(PREF_CACHED_APP_LIST, "");
++            if (json == null || json.isEmpty()) return;
++            try {
++                JSONArray arr = new JSONArray(json);
++                if (arr.length() == 0) return;
++                ArrayList<AppItem> cached = new ArrayList<>(arr.length());
++                HashMap<String, AppItem> byCompKey = new HashMap<>(arr.length());
++                for (int i = 0; i < arr.length(); i++) {
++                    JSONObject obj = arr.optJSONObject(i);
++                    if (obj == null) continue;
++                    String compStr = obj.optString("c", "");
++                    ComponentName comp = ComponentName.unflattenFromString(compStr);
++                    if (comp == null) continue;
++                    String orig = obj.optString("o", comp.getClassName());
++                    String label = obj.optString("l", orig);
++                    boolean sys = obj.optBoolean("s", false);
++                    boolean pin = obj.optBoolean("p", false);
++                    AppItem item = new AppItem(orig, label, comp, sys, pin);
++                    cached.add(item);
++                    byCompKey.put(comp.flattenToString(), item);
++                }
++                if (cached.isEmpty()) return;
++                ArrayList<AppItem> resolvedDock = buildDockList(
++                        byCompKey, getPrefs().getString(PREF_DOCK_APPS, ""));
++                apps.clear();
++                apps.addAll(cached);
++                dockApps.clear();
++                dockApps.addAll(resolvedDock);
++            } catch (JSONException ignored) {
++            }
++        }
++
++        private String serializeAppCache(List<AppItem> list) {
++            JSONArray arr = new JSONArray();
++            for (AppItem item : list) {
++                try {
++                    JSONObject obj = new JSONObject();
++                    obj.put("c", item.component.flattenToString());
++                    obj.put("o", item.originalLabel);
++                    obj.put("l", item.label);
++                    if (item.isSystem) obj.put("s", true);
++                    if (item.pinned) obj.put("p", true);
++                    arr.put(obj);
++                } catch (JSONException ignored) {
++                }
++            }
++            return arr.toString();
++        }
++
 +        void loadAppsAsync() {
 +            if (destroyed || executor.isShutdown()) return;
 +            final int gen = ++loadGeneration;
@@ -66738,19 +66979,63 @@ index 0000000..4a2e739
 +                Collections.sort(hidden, cmp);
 +                final ArrayList<AppItem> ordered = restoreOrderList(visible, orderJsonSnapshot);
 +                final ArrayList<AppItem> resolvedDock = buildDockList(byCompKey, dockJsonSnapshot);
++                final String serializedCache = serializeAppCache(ordered);
++                if (!serializedCache.equals(prefs.getString(PREF_CACHED_APP_LIST, ""))) {
++                    prefs.edit().putString(PREF_CACHED_APP_LIST, serializedCache).apply();
++                }
 +
 +                mainHandler.post(() -> {
 +                    if (destroyed || gen != loadGeneration) return;
 +                    loadedUnlocked = unlockedSnapshot;
 +                    ComponentName selectedMove = movingApp != null ? movingApp.component : null;
 +                    boolean hadDock = !dockApps.isEmpty();
-+                    releaseAllIcons();
++
++                    HashMap<String, Bitmap> reusedBitmaps = new HashMap<>(apps.size() + dockApps.size());
++                    for (AppItem item : apps) {
++                        if (item.iconBitmap != null && !item.iconBitmap.isRecycled()) {
++                            reusedBitmaps.put(item.component.flattenToString(), item.iconBitmap);
++                            item.iconBitmap = null;
++                        }
++                    }
++                    for (AppItem item : dockApps) {
++                        if (item.iconBitmap != null && !item.iconBitmap.isRecycled()) {
++                            String k = item.component.flattenToString();
++                            if (!reusedBitmaps.containsKey(k)) {
++                                reusedBitmaps.put(k, item.iconBitmap);
++                            } else {
++                                item.iconBitmap.recycle();
++                            }
++                            item.iconBitmap = null;
++                        }
++                    }
++
 +                    apps.clear();
 +                    apps.addAll(ordered);
 +                    hiddenApps.clear();
 +                    hiddenApps.addAll(hidden);
 +                    dockApps.clear();
 +                    dockApps.addAll(resolvedDock);
++
++                    int psReuse = pageSize();
++                    int sReuse = Math.min(apps.size(), page * psReuse);
++                    int eReuse = Math.min(apps.size(), sReuse + psReuse);
++                    for (int i = sReuse; i < eReuse; i++) {
++                        AppItem item = apps.get(i);
++                        Bitmap b = reusedBitmaps.remove(item.component.flattenToString());
++                        if (b != null) item.iconBitmap = b;
++                    }
++                    if (showDock) {
++                        for (AppItem item : dockApps) {
++                            Bitmap b = reusedBitmaps.remove(item.component.flattenToString());
++                            if (b != null) item.iconBitmap = b;
++                        }
++                    }
++                    for (Bitmap leftover : reusedBitmaps.values()) {
++                        if (leftover != null && !leftover.isRecycled()) {
++                            leftover.recycle();
++                        }
++                    }
++
 +                    movingApp = null;
 +                    if (selectedMove != null) {
 +                        for (AppItem item : apps) {
@@ -66769,7 +67054,7 @@ index 0000000..4a2e739
 +                    layoutAllLabels();
 +                    invalidateGridAndFooter();
 +                    if (iconMode != ICON_MODE_TEXT_ONLY) {
-+                        loadCurrentPageIconsAsync();
++                        loadCurrentPageIconsIfNeeded();
 +                    }
 +                });
 +            });
@@ -66831,8 +67116,10 @@ index 0000000..4a2e739
 +
 +            final PackageManager pm = getPackageManager();
 +            executor.execute(() -> {
++                final HashMap<String, Long> pkgUpdateTimes = new HashMap<>();
 +                final ArrayList<ComponentName> loadedComps = new ArrayList<>(missing.size());
 +                final ArrayList<Bitmap> loadedBmps = new ArrayList<>(missing.size());
++                boolean wroteCacheFile = false;
 +                for (ComponentName comp : missing) {
 +                    if (destroyed || gen != iconGeneration) {
 +                        for (Bitmap b : loadedBmps) {
@@ -66840,15 +67127,26 @@ index 0000000..4a2e739
 +                        }
 +                        return;
 +                    }
-+                    try {
-+                        Drawable d = pm.getActivityIcon(comp);
-+                        Bitmap bmp = rasterizeIcon(d, iconPx, grayscale);
-+                        if (bmp != null) {
-+                            loadedComps.add(comp);
-+                            loadedBmps.add(bmp);
++                    long pkgVer = getPackageUpdateTime(pm, comp.getPackageName(), pkgUpdateTimes);
++                    Bitmap bmp = loadCachedIconBitmap(comp, pkgVer, iconPx, grayscale);
++                    if (bmp == null) {
++                        try {
++                            Drawable d = pm.getActivityIcon(comp);
++                            bmp = rasterizeIcon(d, iconPx, grayscale);
++                            if (bmp != null) {
++                                saveCachedIconBitmap(comp, pkgVer, iconPx, grayscale, bmp);
++                                wroteCacheFile = true;
++                            }
++                        } catch (PackageManager.NameNotFoundException ignored) {
 +                        }
-+                    } catch (PackageManager.NameNotFoundException ignored) {
 +                    }
++                    if (bmp != null) {
++                        loadedComps.add(comp);
++                        loadedBmps.add(bmp);
++                    }
++                }
++                if (wroteCacheFile) {
++                    pruneIconCacheIfNeeded();
 +                }
 +                mainHandler.post(() -> {
 +                    if (destroyed || gen != iconGeneration) {
@@ -66936,6 +67234,40 @@ index 0000000..4a2e739
 +            }
 +        }
 +
++        private void invalidateTarget(int target) {
++            switch (target) {
++                case TARGET_FRONTLIGHT:
++                case TARGET_WAVEFORM:
++                case TARGET_WIFI:
++                case TARGET_CPU:
++                case TARGET_CLEAN:
++                case TARGET_BATTERY:
++                case TARGET_SETTINGS:
++                case TARGET_CLOCK:
++                    if (!headerRect.isEmpty()) invalidate(headerRect);
++                    else invalidate();
++                    break;
++                case TARGET_SEARCH:
++                case TARGET_PREV:
++                case TARGET_PAGE_INFO:
++                case TARGET_NEXT:
++                case TARGET_SLEEP:
++                    if (!footerRect.isEmpty()) invalidate(footerRect);
++                    else invalidate();
++                    break;
++                case TARGET_DOCK:
++                    if (!dockRect.isEmpty()) invalidate(dockRect);
++                    else invalidate();
++                    break;
++                case TARGET_CELL:
++                    invalidateGrid();
++                    break;
++                default:
++                    invalidate();
++                    break;
++            }
++        }
++
 +        @Override
 +        protected void onDraw(Canvas canvas) {
 +            super.onDraw(canvas);
@@ -66991,7 +67323,8 @@ index 0000000..4a2e739
 +                amPmPaint.setTextSize(12.5f * density);
 +            } else {
 +                float padL = 14f * density;
-+                float maxX = Math.max(padL, lightBtnRect.left - 8f * density);
++                int rightLimit = clockRect.isEmpty() ? w : clockRect.right;
++                float maxX = Math.max(padL, rightLimit - 4f * density);
 +                float centerY = headerRect.height() / 2f;
 +                amPmPaint.setTextSize(12.5f * density);
 +                datePaint.setTextSize(13.5f * density);
@@ -67032,21 +67365,21 @@ index 0000000..4a2e739
 +                }
 +            }
 +
-+            drawFrontlightIcon(canvas, lightBtnRect);
-+            drawRefreshWaveformButton(canvas, waveformBtnRect);
-+            drawWifiIcon(canvas, wifiBtnRect);
-+            drawCpuProfileButton(canvas, cpuBtnRect);
-+            drawRamCleanButton(canvas, cleanBtnRect);
-+            drawBatteryIndicator(canvas, batteryRect);
-+            drawSettingsGear(canvas, settingsBtnRect);
++            if (!lightBtnRect.isEmpty()) drawFrontlightIcon(canvas, lightBtnRect);
++            if (!waveformBtnRect.isEmpty()) drawRefreshWaveformButton(canvas, waveformBtnRect);
++            if (!wifiBtnRect.isEmpty()) drawWifiIcon(canvas, wifiBtnRect);
++            if (!cpuBtnRect.isEmpty()) drawCpuProfileButton(canvas, cpuBtnRect);
++            if (!cleanBtnRect.isEmpty()) drawRamCleanButton(canvas, cleanBtnRect);
++            if (!batteryRect.isEmpty()) drawBatteryIndicator(canvas, batteryRect);
++            if (!settingsBtnRect.isEmpty()) drawSettingsGear(canvas, settingsBtnRect);
 +
-+            if (pressedTarget == TARGET_FRONTLIGHT) highlightRect(canvas, lightBtnRect);
-+            else if (pressedTarget == TARGET_WAVEFORM) highlightRect(canvas, waveformBtnRect);
-+            else if (pressedTarget == TARGET_WIFI) highlightRect(canvas, wifiBtnRect);
-+            else if (pressedTarget == TARGET_CPU) highlightRect(canvas, cpuBtnRect);
-+            else if (pressedTarget == TARGET_CLEAN) highlightRect(canvas, cleanBtnRect);
-+            else if (pressedTarget == TARGET_BATTERY) highlightRect(canvas, batteryRect);
-+            else if (pressedTarget == TARGET_SETTINGS) highlightRect(canvas, settingsBtnRect);
++            if (pressedTarget == TARGET_FRONTLIGHT && !lightBtnRect.isEmpty()) highlightRect(canvas, lightBtnRect);
++            else if (pressedTarget == TARGET_WAVEFORM && !waveformBtnRect.isEmpty()) highlightRect(canvas, waveformBtnRect);
++            else if (pressedTarget == TARGET_WIFI && !wifiBtnRect.isEmpty()) highlightRect(canvas, wifiBtnRect);
++            else if (pressedTarget == TARGET_CPU && !cpuBtnRect.isEmpty()) highlightRect(canvas, cpuBtnRect);
++            else if (pressedTarget == TARGET_CLEAN && !cleanBtnRect.isEmpty()) highlightRect(canvas, cleanBtnRect);
++            else if (pressedTarget == TARGET_BATTERY && !batteryRect.isEmpty()) highlightRect(canvas, batteryRect);
++            else if (pressedTarget == TARGET_SETTINGS && !settingsBtnRect.isEmpty()) highlightRect(canvas, settingsBtnRect);
 +
 +            strokePaint.setStyle(Paint.Style.STROKE);
 +            strokePaint.setStrokeWidth(Math.max(2f, 1.5f * density));
@@ -67513,9 +67846,10 @@ index 0000000..4a2e739
 +                longPressRunnable = null;
 +            }
 +            if (pressedTarget != TARGET_NONE) {
++                int oldTarget = pressedTarget;
 +                pressedTarget = TARGET_NONE;
 +                pressedSlot = -1;
-+                invalidate();
++                invalidateTarget(oldTarget);
 +            }
 +            tracking = false;
 +        }
@@ -67532,7 +67866,7 @@ index 0000000..4a2e739
 +                    longPressed = false;
 +                    identifyTarget(x, y);
 +                    if (pressedTarget != TARGET_NONE) {
-+                        invalidate();
++                        invalidateTarget(pressedTarget);
 +                    }
 +                    scheduleLongPress();
 +                    return true;
@@ -67544,9 +67878,10 @@ index 0000000..4a2e739
 +                            longPressRunnable = null;
 +                        }
 +                        if (pressedTarget != TARGET_NONE) {
++                            int oldTarget = pressedTarget;
 +                            pressedTarget = TARGET_NONE;
 +                            pressedSlot = -1;
-+                            invalidate();
++                            invalidateTarget(oldTarget);
 +                        }
 +                    }
 +                    return true;
@@ -67570,10 +67905,10 @@ index 0000000..4a2e739
 +                            tracking = false;
 +                            return true;
 +                        }
-+                        invalidate();
++                        invalidateTarget(target);
 +                        handleTap(target, slot);
 +                    } else {
-+                        invalidate();
++                        invalidateTarget(target);
 +                    }
 +                    tracking = false;
 +                    return true;
@@ -67640,9 +67975,10 @@ index 0000000..4a2e739
 +            final int slot = pressedSlot;
 +            longPressRunnable = () -> {
 +                longPressed = true;
++                int oldTarget = pressedTarget;
 +                pressedTarget = TARGET_NONE;
 +                pressedSlot = -1;
-+                invalidate();
++                invalidateTarget(oldTarget);
 +                if (target == TARGET_FRONTLIGHT) {
 +                    openFrontlightSettings();
 +                } else if (target == TARGET_WAVEFORM) {
@@ -67733,7 +68069,26 @@ index 0000000..4a2e739
 +                case TARGET_CELL:
 +                    int idx = page * pageSize() + slot;
 +                    if (idx >= 0 && idx < apps.size()) {
++                        lastEmptyTapMs = 0L;
 +                        launchApp(apps.get(idx));
++                    } else if (doubleTapAction > 0) {
++                        long now = SystemClock.uptimeMillis();
++                        int distSq = (downX - lastEmptyTapX) * (downX - lastEmptyTapX)
++                                + (downY - lastEmptyTapY) * (downY - lastEmptyTapY);
++                        int maxDist = Math.round(48f * density);
++                        if (lastEmptyTapMs > 0L && (now - lastEmptyTapMs) <= 340L
++                                && distSq <= maxDist * maxDist) {
++                            lastEmptyTapMs = 0L;
++                            if (doubleTapAction == 1) {
++                                triggerSleepNow();
++                            } else if (doubleTapAction == 2) {
++                                triggerFullRefresh();
++                            }
++                        } else {
++                            lastEmptyTapMs = now;
++                            lastEmptyTapX = downX;
++                            lastEmptyTapY = downY;
++                        }
 +                    }
 +                    break;
 +            }
@@ -67749,9 +68104,43 @@ index 0000000..4a2e739
 +        try {
 +            startActivity(intent);
 +            overridePendingTransition(0, 0);
++            recordRecentApp(item.component);
 +        } catch (ActivityNotFoundException | SecurityException e) {
 +            Toast.makeText(this, "앱을 실행할 수 없습니다.", Toast.LENGTH_SHORT).show();
 +        }
++    }
++
++    private void recordRecentApp(ComponentName comp) {
++        if (comp == null) return;
++        String key = comp.flattenToString();
++        ArrayList<String> recent = loadRecentAppKeys();
++        recent.remove(key);
++        recent.add(0, key);
++        while (recent.size() > MAX_RECENT_APPS) {
++            recent.remove(recent.size() - 1);
++        }
++        JSONArray arr = new JSONArray();
++        for (String s : recent) {
++            arr.put(s);
++        }
++        getPrefs().edit().putString(PREF_RECENT_APPS, arr.toString()).apply();
++    }
++
++    private ArrayList<String> loadRecentAppKeys() {
++        ArrayList<String> list = new ArrayList<>();
++        String json = getPrefs().getString(PREF_RECENT_APPS, "");
++        if (json == null || json.isEmpty()) return list;
++        try {
++            JSONArray arr = new JSONArray(json);
++            for (int i = 0; i < arr.length() && list.size() < MAX_RECENT_APPS; i++) {
++                String val = arr.optString(i, "");
++                if (!val.isEmpty() && !list.contains(val)) {
++                    list.add(val);
++                }
++            }
++        } catch (JSONException ignored) {
++        }
++        return list;
 +    }
 +
 +    private void toggleWifi() {
@@ -68210,6 +68599,15 @@ index 0000000..4a2e739
 +            });
 +        }
 +
++        labels.add("상단바 버튼 표시 설정");
++        actions.add(this::pickTopBarButtons);
++
++        labels.add("빈 화면 더블탭 (" + DOUBLE_TAP_LABELS[homeView.doubleTapAction] + ")");
++        actions.add(this::pickDoubleTapAction);
++
++        labels.add("설정 백업 / 복원");
++        actions.add(this::showBackupMenu);
++
 +        labels.add("앱 순서 가나다순 정렬");
 +        actions.add(() -> {
 +            homeView.resetCustomOrder();
@@ -68485,9 +68883,29 @@ index 0000000..4a2e739
 +
 +    private void showAppSearchDialog() {
 +        final ArrayList<AppItem> allApps = new ArrayList<>(homeView.apps);
-+        final ArrayList<AppItem> matches = new ArrayList<>(allApps);
-+        final ArrayList<String> titles = new ArrayList<>(allApps.size());
-+        for (AppItem item : matches) {
++        final ArrayList<AppItem> recentApps = new ArrayList<>();
++        ArrayList<String> recentKeys = loadRecentAppKeys();
++        if (!recentKeys.isEmpty()) {
++            HashMap<String, AppItem> byComp = new HashMap<>(allApps.size());
++            for (AppItem item : allApps) {
++                byComp.put(item.component.flattenToString(), item);
++            }
++            for (String rk : recentKeys) {
++                AppItem item = byComp.get(rk);
++                if (item != null) {
++                    recentApps.add(item);
++                }
++            }
++        }
++
++        final ArrayList<AppItem> matches = new ArrayList<>(recentApps.size() + allApps.size());
++        final ArrayList<String> titles = new ArrayList<>(recentApps.size() + allApps.size());
++        for (AppItem item : recentApps) {
++            matches.add(item);
++            titles.add("[최근] " + item.label);
++        }
++        for (AppItem item : allApps) {
++            matches.add(item);
 +            titles.add(item.label);
 +        }
 +
@@ -68531,15 +68949,287 @@ index 0000000..4a2e739
 +                String q = s != null ? s.toString().trim() : "";
 +                matches.clear();
 +                titles.clear();
-+                for (AppItem item : allApps) {
-+                    if (matchesAppQuery(item, q)) {
++                if (q.isEmpty()) {
++                    for (AppItem item : recentApps) {
++                        matches.add(item);
++                        titles.add("[최근] " + item.label);
++                    }
++                    for (AppItem item : allApps) {
 +                        matches.add(item);
 +                        titles.add(item.label);
++                    }
++                } else {
++                    for (AppItem item : allApps) {
++                        if (matchesAppQuery(item, q)) {
++                            matches.add(item);
++                            titles.add(item.label);
++                        }
 +                    }
 +                }
 +                adapter.notifyDataSetChanged();
 +            }
 +        });
++    }
++
++    private void pickTopBarButtons() {
++        final boolean[] checked = new boolean[TOP_BAR_ITEM_LABELS.length];
++        for (int i = 0; i < checked.length; i++) {
++            checked[i] = (homeView.topBarMask & (1 << i)) != 0;
++        }
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("상단바 버튼 표시")
++                .setMultiChoiceItems(TOP_BAR_ITEM_LABELS, checked,
++                        (dialog, which, isChecked) -> checked[which] = isChecked)
++                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
++                    int mask = 0;
++                    for (int i = 0; i < checked.length; i++) {
++                        if (checked[i]) mask |= (1 << i);
++                    }
++                    getPrefs().edit().putInt(PREF_TOP_BAR_MASK, mask).apply();
++                    refreshLauncherLayoutAndIcons();
++                })
++                .setNegativeButton(android.R.string.cancel, null));
++    }
++
++    private void pickDoubleTapAction() {
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("빈 화면 더블탭 동작")
++                .setSingleChoiceItems(DOUBLE_TAP_LABELS, homeView.doubleTapAction,
++                        (dialog, which) -> {
++                            getPrefs().edit().putInt(PREF_DOUBLE_TAP_ACTION, which).apply();
++                            homeView.reloadPrefs();
++                            dialog.dismiss();
++                        })
++                .setNegativeButton(android.R.string.cancel, null));
++    }
++
++    private void showBackupMenu() {
++        String[] opts = {
++                "설정 파일 내보내기 (/sdcard/" + BACKUP_FILE_NAME + ")",
++                "설정 파일 가져오기 (/sdcard/" + BACKUP_FILE_NAME + ")"
++        };
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("런처 설정 백업 / 복원")
++                .setItems(opts, (d, which) -> runBackupAction(which == 0
++                        ? BACKUP_ACTION_EXPORT : BACKUP_ACTION_IMPORT))
++                .setNegativeButton(android.R.string.cancel, null));
++    }
++
++    private void runBackupAction(int action) {
++        String perm = action == BACKUP_ACTION_EXPORT
++                ? Manifest.permission.WRITE_EXTERNAL_STORAGE
++                : Manifest.permission.READ_EXTERNAL_STORAGE;
++        if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED) {
++            pendingBackupAction = action;
++            requestPermissions(new String[]{
++                    Manifest.permission.READ_EXTERNAL_STORAGE,
++                    Manifest.permission.WRITE_EXTERNAL_STORAGE
++            }, REQ_STORAGE_PERM);
++            return;
++        }
++        if (action == BACKUP_ACTION_EXPORT) {
++            exportBackupToSdcard();
++        } else {
++            importBackupFromSdcard();
++        }
++    }
++
++    @Override
++    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
++        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
++        if (requestCode == REQ_STORAGE_PERM && pendingBackupAction != 0) {
++            int action = pendingBackupAction;
++            pendingBackupAction = 0;
++            boolean granted = grantResults.length > 0
++                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
++            if (!granted) {
++                Toast.makeText(this, "저장소 권한이 필요합니다.", Toast.LENGTH_SHORT).show();
++                return;
++            }
++            if (action == BACKUP_ACTION_EXPORT) {
++                exportBackupToSdcard();
++            } else {
++                importBackupFromSdcard();
++            }
++        }
++    }
++
++    private void exportBackupToSdcard() {
++        SharedPreferences prefs = getPrefs();
++        JSONObject root = new JSONObject();
++        try {
++            root.put(PREF_LAYOUT_STYLE, prefs.getInt(PREF_LAYOUT_STYLE, LAYOUT_GRID));
++            root.put(PREF_GRID_COLS, prefs.getInt(PREF_GRID_COLS, 4));
++            root.put(PREF_GRID_ROWS, prefs.getInt(PREF_GRID_ROWS, 5));
++            root.put(PREF_ICON_MODE, prefs.getInt(PREF_ICON_MODE, ICON_MODE_EINK_GRAY));
++            root.put(PREF_ICON_SIZE_MODE, prefs.getInt(PREF_ICON_SIZE_MODE, 2));
++            root.put(PREF_TEXT_SIZE_MODE, prefs.getInt(PREF_TEXT_SIZE_MODE, 1));
++            root.put(PREF_GRID_BORDERS, prefs.getBoolean(PREF_GRID_BORDERS, true));
++            root.put(PREF_SHOW_DOCK, prefs.getBoolean(PREF_SHOW_DOCK, true));
++            root.put(PREF_SHOW_BIG_CLOCK_STATUS, prefs.getBoolean(PREF_SHOW_BIG_CLOCK_STATUS, true));
++            root.put(PREF_TOP_BAR_MASK, prefs.getInt(PREF_TOP_BAR_MASK, TOP_BAR_DEFAULT_MASK));
++            root.put(PREF_DOUBLE_TAP_ACTION, prefs.getInt(PREF_DOUBLE_TAP_ACTION, 0));
++            root.put(PREF_APP_ORDER, prefs.getString(PREF_APP_ORDER, ""));
++            root.put(PREF_DOCK_APPS, prefs.getString(PREF_DOCK_APPS, ""));
++            root.put(PREF_APP_ALIASES, prefs.getString(PREF_APP_ALIASES, ""));
++            root.put(PREF_PINNED_APPS, new JSONArray(
++                    prefs.getStringSet(PREF_PINNED_APPS, Collections.<String>emptySet())));
++            root.put(PREF_HIDDEN_APPS, new JSONArray(
++                    prefs.getStringSet(PREF_HIDDEN_APPS, Collections.<String>emptySet())));
++        } catch (JSONException e) {
++            Toast.makeText(this, "백업 생성 실패", Toast.LENGTH_SHORT).show();
++            return;
++        }
++        File outFile = new File(Environment.getExternalStorageDirectory(), BACKUP_FILE_NAME);
++        try (FileOutputStream fos = new FileOutputStream(outFile)) {
++            fos.write(root.toString(2).getBytes(StandardCharsets.UTF_8));
++            Toast.makeText(this, "백업 저장 완료: " + outFile.getAbsolutePath(),
++                    Toast.LENGTH_SHORT).show();
++        } catch (IOException | JSONException e) {
++            Toast.makeText(this, "백업 저장 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private void importBackupFromSdcard() {
++        File inFile = new File(Environment.getExternalStorageDirectory(), BACKUP_FILE_NAME);
++        if (!inFile.exists()) {
++            Toast.makeText(this, "백업 파일이 없습니다: " + inFile.getName(),
++                    Toast.LENGTH_SHORT).show();
++            return;
++        }
++        try (FileInputStream fis = new FileInputStream(inFile)) {
++            ByteArrayOutputStream baos = new ByteArrayOutputStream();
++            byte[] buf = new byte[4096];
++            int n;
++            while ((n = fis.read(buf)) > 0) {
++                baos.write(buf, 0, n);
++            }
++            JSONObject root = new JSONObject(new String(baos.toByteArray(), StandardCharsets.UTF_8));
++            SharedPreferences.Editor ed = getPrefs().edit();
++            if (root.has(PREF_LAYOUT_STYLE)) ed.putInt(PREF_LAYOUT_STYLE, root.optInt(PREF_LAYOUT_STYLE, LAYOUT_GRID));
++            if (root.has(PREF_GRID_COLS)) ed.putInt(PREF_GRID_COLS, root.optInt(PREF_GRID_COLS, 4));
++            if (root.has(PREF_GRID_ROWS)) ed.putInt(PREF_GRID_ROWS, root.optInt(PREF_GRID_ROWS, 5));
++            if (root.has(PREF_ICON_MODE)) ed.putInt(PREF_ICON_MODE, root.optInt(PREF_ICON_MODE, ICON_MODE_EINK_GRAY));
++            if (root.has(PREF_ICON_SIZE_MODE)) ed.putInt(PREF_ICON_SIZE_MODE, root.optInt(PREF_ICON_SIZE_MODE, 2));
++            if (root.has(PREF_TEXT_SIZE_MODE)) ed.putInt(PREF_TEXT_SIZE_MODE, root.optInt(PREF_TEXT_SIZE_MODE, 1));
++            if (root.has(PREF_GRID_BORDERS)) ed.putBoolean(PREF_GRID_BORDERS, root.optBoolean(PREF_GRID_BORDERS, true));
++            if (root.has(PREF_SHOW_DOCK)) ed.putBoolean(PREF_SHOW_DOCK, root.optBoolean(PREF_SHOW_DOCK, true));
++            if (root.has(PREF_SHOW_BIG_CLOCK_STATUS)) {
++                ed.putBoolean(PREF_SHOW_BIG_CLOCK_STATUS, root.optBoolean(PREF_SHOW_BIG_CLOCK_STATUS, true));
++            }
++            if (root.has(PREF_TOP_BAR_MASK)) ed.putInt(PREF_TOP_BAR_MASK, root.optInt(PREF_TOP_BAR_MASK, TOP_BAR_DEFAULT_MASK));
++            if (root.has(PREF_DOUBLE_TAP_ACTION)) ed.putInt(PREF_DOUBLE_TAP_ACTION, root.optInt(PREF_DOUBLE_TAP_ACTION, 0));
++            if (root.has(PREF_APP_ORDER)) ed.putString(PREF_APP_ORDER, root.optString(PREF_APP_ORDER, ""));
++            if (root.has(PREF_DOCK_APPS)) ed.putString(PREF_DOCK_APPS, root.optString(PREF_DOCK_APPS, ""));
++            if (root.has(PREF_APP_ALIASES)) ed.putString(PREF_APP_ALIASES, root.optString(PREF_APP_ALIASES, ""));
++            if (root.has(PREF_PINNED_APPS)) ed.putStringSet(PREF_PINNED_APPS, jsonArrayToSet(root.optJSONArray(PREF_PINNED_APPS)));
++            if (root.has(PREF_HIDDEN_APPS)) ed.putStringSet(PREF_HIDDEN_APPS, jsonArrayToSet(root.optJSONArray(PREF_HIDDEN_APPS)));
++            ed.remove(PREF_CACHED_APP_LIST);
++            ed.commit();
++            refreshLauncherLayoutAndIcons();
++            homeView.loadAppsAsync();
++            Toast.makeText(this, "설정을 복원했습니다.", Toast.LENGTH_SHORT).show();
++        } catch (IOException | JSONException e) {
++            Toast.makeText(this, "복원 실패: " + e.getMessage(), Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private static Set<String> jsonArrayToSet(JSONArray arr) {
++        HashSet<String> set = new HashSet<>();
++        if (arr == null) return set;
++        for (int i = 0; i < arr.length(); i++) {
++            String val = arr.optString(i, "");
++            if (!val.isEmpty()) set.add(val);
++        }
++        return set;
++    }
++
++    private long getPackageUpdateTime(PackageManager pm, String pkg, HashMap<String, Long> cache) {
++        Long cached = cache.get(pkg);
++        if (cached != null) return cached;
++        long ver = 0L;
++        try {
++            ver = pm.getPackageInfo(pkg, 0).lastUpdateTime;
++        } catch (PackageManager.NameNotFoundException ignored) {
++        }
++        cache.put(pkg, ver);
++        return ver;
++    }
++
++    private File iconCacheFile(ComponentName comp, long updateTime, int iconPx, boolean grayscale) {
++        String key = comp.flattenToString() + "|" + updateTime + "|" + iconPx + "|" + (grayscale ? 1 : 0);
++        long h1 = 0xcbf29ce484222325L;
++        for (int i = 0; i < key.length(); i++) {
++            h1 ^= key.charAt(i);
++            h1 *= 0x100000001b3L;
++        }
++        File dir = new File(getCacheDir(), "icons");
++        if (!dir.exists()) {
++            dir.mkdirs();
++        }
++        return new File(dir, Long.toHexString(h1) + "_" + iconPx + (grayscale ? "g" : "c") + ".ric");
++    }
++
++    private Bitmap loadCachedIconBitmap(ComponentName comp, long updateTime, int iconPx, boolean grayscale) {
++        File f = iconCacheFile(comp, updateTime, iconPx, grayscale);
++        if (!f.isFile() || f.length() < 12L) return null;
++        try (DataInputStream dis = new DataInputStream(new FileInputStream(f))) {
++            int magic = dis.readInt();
++            int w = dis.readInt();
++            int h = dis.readInt();
++            if (magic != ICON_CACHE_MAGIC || w <= 0 || w > 512 || h <= 0 || h > 512) {
++                return null;
++            }
++            int expected = w * h * 2;
++            if (f.length() != 12L + expected) {
++                return null;
++            }
++            byte[] pixels = new byte[expected];
++            dis.readFully(pixels);
++            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.RGB_565);
++            bmp.copyPixelsFromBuffer(ByteBuffer.wrap(pixels));
++            return bmp;
++        } catch (IOException | RuntimeException | OutOfMemoryError e) {
++            return null;
++        }
++    }
++
++    private void saveCachedIconBitmap(ComponentName comp, long updateTime, int iconPx,
++            boolean grayscale, Bitmap bmp) {
++        if (bmp == null || bmp.isRecycled() || bmp.getConfig() != Bitmap.Config.RGB_565) {
++            return;
++        }
++        File f = iconCacheFile(comp, updateTime, iconPx, grayscale);
++        File tmp = new File(f.getParentFile(), f.getName() + ".tmp");
++        int w = bmp.getWidth();
++        int h = bmp.getHeight();
++        int byteCount = w * h * 2;
++        if (byteCount <= 0 || byteCount > 512 * 512 * 2) return;
++        byte[] pixels = new byte[byteCount];
++        bmp.copyPixelsToBuffer(ByteBuffer.wrap(pixels));
++        try (DataOutputStream dos = new DataOutputStream(new FileOutputStream(tmp))) {
++            dos.writeInt(ICON_CACHE_MAGIC);
++            dos.writeInt(w);
++            dos.writeInt(h);
++            dos.write(pixels);
++        } catch (IOException e) {
++            tmp.delete();
++            return;
++        }
++        if (!tmp.renameTo(f)) {
++            tmp.delete();
++        }
++    }
++
++    private void pruneIconCacheIfNeeded() {
++        File dir = new File(getCacheDir(), "icons");
++        File[] files = dir.listFiles();
++        if (files == null || files.length <= ICON_CACHE_MAX_FILES) return;
++        Arrays.sort(files, (a, b) -> Long.compare(a.lastModified(), b.lastModified()));
++        int toDelete = files.length - ICON_CACHE_MAX_FILES;
++        for (int i = 0; i < toDelete; i++) {
++            files[i].delete();
++        }
 +    }
 +
 +    private static boolean matchesAppQuery(AppItem item, String query) {
@@ -68589,10 +69279,10 @@ index 0000000..fbd446d
 +include $(BUILD_SHARED_LIBRARY)
 diff --git a/device/ridi/e70q10/power/power_e70q10.c b/device/ridi/e70q10/power/power_e70q10.c
 new file mode 100644
-index 0000000..3ee9c90
+index 0000000..82942a7
 --- /dev/null
 +++ b/device/ridi/e70q10/power/power_e70q10.c
-@@ -0,0 +1,165 @@
+@@ -0,0 +1,183 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -68621,6 +69311,7 @@ index 0000000..3ee9c90
 +static bool g_interactive = true;
 +static bool g_low_power = false;
 +static int64_t g_last_boostpulse_ns = 0;
++static int g_boostpulse_fd = -1;
 +
 +static void sysfs_write(const char *path, const char *val) {
 +    int fd = open(path, O_WRONLY | O_CLOEXEC);
@@ -68631,6 +69322,23 @@ index 0000000..3ee9c90
 +    ssize_t written = write(fd, val, len);
 +    (void)written;
 +    close(fd);
++}
++
++static void write_boostpulse_locked(void) {
++    if (g_boostpulse_fd < 0) {
++        g_boostpulse_fd = open(INTERACTIVE_DIR "boostpulse", O_WRONLY | O_CLOEXEC);
++    }
++    if (g_boostpulse_fd < 0) {
++        return;
++    }
++    if (write(g_boostpulse_fd, "1", 1) < 0) {
++        close(g_boostpulse_fd);
++        g_boostpulse_fd = open(INTERACTIVE_DIR "boostpulse", O_WRONLY | O_CLOEXEC);
++        if (g_boostpulse_fd >= 0) {
++            ssize_t written = write(g_boostpulse_fd, "1", 1);
++            (void)written;
++        }
++    }
 +}
 +
 +static int clamp_int(int val, int min_val, int max_val) {
@@ -68699,7 +69407,7 @@ index 0000000..3ee9c90
 +        sysfs_write(INTERACTIVE_DIR "timer_rate", "50000");
 +    } else {
 +        apply_active_profile_locked();
-+        sysfs_write(INTERACTIVE_DIR "boostpulse", "1");
++        write_boostpulse_locked();
 +        g_last_boostpulse_ns = monotonic_ns();
 +    }
 +    pthread_mutex_unlock(&g_lock);
@@ -68713,7 +69421,7 @@ index 0000000..3ee9c90
 +            if (g_interactive) {
 +                int64_t now = monotonic_ns();
 +                if (now == 0 || (now - g_last_boostpulse_ns) >= INTERACTION_THROTTLE_NS) {
-+                    sysfs_write(INTERACTIVE_DIR "boostpulse", "1");
++                    write_boostpulse_locked();
 +                    g_last_boostpulse_ns = now;
 +                }
 +            }
@@ -70336,10 +71044,20 @@ index 99c0e4f7..77112182 100644
  
              long ident = Binder.clearCallingIdentity();
 diff --git a/frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java b/frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java
-index aaa569c5..4b47ba14 100644
+index aaa569c5..7e61f25e 100644
 --- a/frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java
 +++ b/frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java
-@@ -2496,6 +2496,8 @@ public class PackageManagerService extends IPackageManager.Stub
+@@ -375,6 +375,9 @@ public class PackageManagerService extends IPackageManager.Stub
+     private static final String SYSTEM_UI_PACKAGE = "com.android.systemui";
+     private static final String E70Q10_HOME_PACKAGE = "com.ss.launcher2";
+     private static final String E70Q10_FALLBACK_HOME_PACKAGE = "com.android.launcher";
++    private static final String E70Q10_LITE_HOME_PACKAGE = "com.ridi.litelauncher";
++    private static final String E70Q10_PAPER_HOME_PACKAGE = "com.ridi.paperlauncher";
++    private static final String E70Q10_SETTINGS_PACKAGE = "com.android.settings";
+     static final boolean DEBUG_SETTINGS = false;
+     static final boolean DEBUG_PREFERRED = false;
+     static final boolean DEBUG_UPGRADE = false;
+@@ -2496,6 +2499,8 @@ public class PackageManagerService extends IPackageManager.Stub
              Trace.traceBegin(TRACE_TAG_PACKAGE_MANAGER, "read user settings");
              mFirstBoot = !mSettings.readLPw(sUserManager.getUsers(false));
              Trace.traceEnd(TRACE_TAG_PACKAGE_MANAGER);
@@ -70348,7 +71066,7 @@ index aaa569c5..4b47ba14 100644
  
              // Clean up orphaned packages for which the code path doesn't exist
              // and they are an update to a system app - caused by bug/32321269
-@@ -2846,9 +2848,11 @@ public class PackageManagerService extends IPackageManager.Stub
+@@ -2846,9 +2851,11 @@ public class PackageManagerService extends IPackageManager.Stub
              // allow...  it would be nice to have some better way to handle
              // this situation.
              int updateFlags = UPDATE_PERMISSIONS_ALL;
@@ -70362,7 +71080,7 @@ index aaa569c5..4b47ba14 100644
                  updateFlags |= UPDATE_PERMISSIONS_REPLACE_PKG | UPDATE_PERMISSIONS_REPLACE_ALL;
              }
              updatePermissionsLPw(null, null, StorageManager.UUID_PRIVATE_INTERNAL, updateFlags);
-@@ -3172,7 +3176,8 @@ public class PackageManagerService extends IPackageManager.Stub
+@@ -3172,7 +3179,8 @@ public class PackageManagerService extends IPackageManager.Stub
                  MATCH_SYSTEM_ONLY | MATCH_DIRECT_BOOT_AWARE | MATCH_DIRECT_BOOT_UNAWARE,
                  UserHandle.USER_SYSTEM);
          if (resolveInfo == null ||
@@ -70372,8 +71090,28 @@ index aaa569c5..4b47ba14 100644
              throw new RuntimeException("There must be exactly one uninstaller; found "
                      + resolveInfo);
          }
+@@ -9322,6 +9330,9 @@ public class PackageManagerService extends IPackageManager.Stub
+ 
+         final String[] bootUiPackages = {
+                 SYSTEM_UI_PACKAGE,
++                E70Q10_LITE_HOME_PACKAGE,
++                E70Q10_PAPER_HOME_PACKAGE,
++                E70Q10_SETTINGS_PACKAGE,
+                 E70Q10_HOME_PACKAGE,
+                 E70Q10_FALLBACK_HOME_PACKAGE,
+         };
+@@ -9435,6 +9446,9 @@ public class PackageManagerService extends IPackageManager.Stub
+              */
+             if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
+                     && (SYSTEM_UI_PACKAGE.equals(pkg.packageName)
++                            || E70Q10_LITE_HOME_PACKAGE.equals(pkg.packageName)
++                            || E70Q10_PAPER_HOME_PACKAGE.equals(pkg.packageName)
++                            || E70Q10_SETTINGS_PACKAGE.equals(pkg.packageName)
+                             || E70Q10_HOME_PACKAGE.equals(pkg.packageName)
+                             || E70Q10_FALLBACK_HOME_PACKAGE.equals(pkg.packageName))
+                     && !"quicken".equals(packageCompilerFilter)) {
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..6e5301cf 100644
+index fa166411..31d648b1 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
@@ -70403,7 +71141,7 @@ index fa166411..6e5301cf 100644
  
      /**
       * Keyguard stuff
-@@ -778,6 +783,372 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -778,6 +783,373 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -70655,7 +71393,8 @@ index fa166411..6e5301cf 100644
 +            }
 +            final String pkg = win.getOwningPackage();
 +            if (pkg != null) {
-+                if ("com.ridi.paperlauncher".equals(pkg)
++                if ("com.ridi.litelauncher".equals(pkg)
++                        || "com.ridi.paperlauncher".equals(pkg)
 +                        || "com.android.launcher3".equals(pkg)) {
 +                    return true;
 +                }
@@ -70776,7 +71515,7 @@ index fa166411..6e5301cf 100644
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -789,12 +1160,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -789,12 +1161,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private boolean isRidiPageRefreshEnabled() {
@@ -70791,7 +71530,7 @@ index fa166411..6e5301cf 100644
              final IBinder compositor = ServiceManager.getService("SurfaceFlinger");
              if (compositor == null) return;
              final Parcel data = Parcel.obtain();
-@@ -820,12 +1191,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -820,12 +1192,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          @Override
          public void run() {
              mRidiQuickKeyLongPressed = true;
@@ -70807,7 +71546,7 @@ index fa166411..6e5301cf 100644
          }
      };
  
-@@ -1034,6 +1402,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1403,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -70862,7 +71601,7 @@ index fa166411..6e5301cf 100644
              updateSettings();
          }
  
-@@ -1467,7 +1883,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1467,7 +1884,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
  
          if (count == 2) {
@@ -70876,7 +71615,7 @@ index fa166411..6e5301cf 100644
          } else if (count == 3) {
              powerMultiPressAction(eventTime, interactive, mTriplePressOnPowerBehavior);
          } else if (interactive && !mBeganFromNonInteractive) {
-@@ -1562,7 +1983,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1562,7 +1984,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          if (mTriplePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
              return 3;
          }
@@ -70887,7 +71626,7 @@ index fa166411..6e5301cf 100644
              return 2;
          }
          return 1;
-@@ -1764,6 +2187,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +2188,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
@@ -70897,7 +71636,7 @@ index fa166411..6e5301cf 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2078,6 +2504,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2078,6 +2505,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  new SystemGesturesPointerEventListener.Callbacks() {
                      @Override
                      public void onSwipeFromTop() {
@@ -70908,7 +71647,7 @@ index fa166411..6e5301cf 100644
                          if (mStatusBar != null) {
                              requestTransientBars(mStatusBar);
                          }
-@@ -2140,6 +2570,65 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2140,6 +2571,65 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -70974,7 +71713,7 @@ index fa166411..6e5301cf 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2831,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2832,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -71026,7 +71765,15 @@ index fa166411..6e5301cf 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -3401,6 +3935,46 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3396,11 +3931,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         final boolean canceled = event.isCanceled();
+ 
+         if (SystemProperties.getBoolean("ro.ridi.eink_mode", false) && isRidiPageKey(event)) {
++            if (down && repeatCount == 0 && mPowerManagerInternal != null) {
++                mPowerManagerInternal.powerHint(PowerHint.INTERACTION, 0);
++            }
+             long delay = mRidiPageRefreshChord.dispatchDelay(
+                     keyCode == KeyEvent.KEYCODE_PAGE_UP, down, repeatCount,
                      event.getDeviceId(), event.getEventTime(), SystemClock.uptimeMillis(),
                      isRidiPageRefreshEnabled());
              if (delay != 0) return delay;
@@ -71073,8 +71820,13 @@ index fa166411..6e5301cf 100644
          }
  
          /*
-@@ -3413,12 +3987,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3411,14 +3989,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
+                 && keyCode == KeyEvent.KEYCODE_F1) {
              if (down && repeatCount == 0) {
++                if (mPowerManagerInternal != null) {
++                    mPowerManagerInternal.powerHint(PowerHint.INTERACTION, 0);
++                }
                  mRidiQuickKeyLongPressed = false;
                  mHandler.removeCallbacks(mRidiQuickKeyLongPress);
 -                mHandler.postDelayed(mRidiQuickKeyLongPress,
@@ -71100,7 +71852,7 @@ index fa166411..6e5301cf 100644
                  }
                  mRidiQuickKeyLongPressed = false;
              }
-@@ -5802,6 +6387,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +6394,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -71119,7 +71871,7 @@ index fa166411..6e5301cf 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6663,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6670,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -71129,7 +71881,7 @@ index fa166411..6e5301cf 100644
              }
          }
  
-@@ -6755,6 +7353,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6755,6 +7360,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
      };
  
@@ -71147,7 +71899,7 @@ index fa166411..6e5301cf 100644
      private void requestTransientBars(WindowState swipeTarget) {
          synchronized (mWindowManagerFuncs.getWindowManagerLock()) {
              if (!isUserSetupComplete()) {
-@@ -6783,6 +7392,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +7399,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -71156,7 +71908,7 @@ index fa166411..6e5301cf 100644
          mGoingToSleep = true;
          mRequestedOrGoingToSleep = true;
  
-@@ -6821,6 +7432,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6821,6 +7439,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -80805,10 +81557,286 @@ index 68e46c4..1320ccd 100644
  
  static void hwc_registerProcs(struct hwc_composer_device_1 *dev,
 diff --git a/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig b/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig
-index bda55725..f6acb8b1 100644
+index bda55725..9cdd4edf 100644
 --- a/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig
 +++ b/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig
-@@ -664,8 +664,9 @@ CONFIG_ZISOFS=y
+@@ -7,11 +7,11 @@ CONFIG_TASKSTATS=y
+ CONFIG_TASK_DELAY_ACCT=y
+ CONFIG_TASK_XACCT=y
+ CONFIG_TASK_IO_ACCOUNTING=y
+-CONFIG_IKCONFIG=y
+-CONFIG_IKCONFIG_PROC=y
++# CONFIG_IKCONFIG is not set
++# CONFIG_IKCONFIG_PROC is not set
+ CONFIG_LOG_BUF_SHIFT=18
+ CONFIG_CGROUPS=y
+-CONFIG_CGROUP_DEBUG=y
++# CONFIG_CGROUP_DEBUG is not set
+ CONFIG_CGROUP_FREEZER=y
+ CONFIG_CGROUP_CPUACCT=y
+ CONFIG_CGROUP_SCHED=y
+@@ -23,7 +23,7 @@ CONFIG_KALLSYMS_ALL=y
+ CONFIG_EMBEDDED=y
+ # CONFIG_SLUB_DEBUG is not set
+ # CONFIG_COMPAT_BRK is not set
+-CONFIG_PROFILING=y
++# CONFIG_PROFILING is not set
+ CONFIG_CC_STACKPROTECTOR_STRONG=y
+ CONFIG_MODULES=y
+ CONFIG_MODULE_UNLOAD=y
+@@ -62,7 +62,7 @@ CONFIG_NR_CPUS=2
+ CONFIG_PREEMPT=y
+ CONFIG_AEABI=y
+ CONFIG_HIGHMEM=y
+-CONFIG_KSM=y
++# CONFIG_KSM is not set
+ CONFIG_CMA=y
+ CONFIG_ZSMALLOC=y
+ CONFIG_SECCOMP=y
+@@ -110,8 +110,8 @@ CONFIG_PM_AUTOSLEEP=y
+ CONFIG_PM_WAKELOCKS=y
+ CONFIG_PM_WAKELOCKS_LIMIT=0
+ # CONFIG_PM_WAKELOCKS_GC is not set
+-CONFIG_PM_DEBUG=y
+-CONFIG_PM_TEST_SUSPEND=y
++# CONFIG_PM_DEBUG is not set
++# CONFIG_PM_TEST_SUSPEND is not set
+ CONFIG_NET=y
+ CONFIG_PACKET=y
+ CONFIG_UNIX=y
+@@ -143,14 +143,14 @@ CONFIG_NF_CONNTRACK_EVENTS=y
+ CONFIG_NF_CT_PROTO_DCCP=y
+ CONFIG_NF_CT_PROTO_SCTP=y
+ CONFIG_NF_CT_PROTO_UDPLITE=y
+-CONFIG_NF_CONNTRACK_AMANDA=y
++# CONFIG_NF_CONNTRACK_AMANDA is not set
+ CONFIG_NF_CONNTRACK_FTP=y
+-CONFIG_NF_CONNTRACK_H323=y
+-CONFIG_NF_CONNTRACK_IRC=y
+-CONFIG_NF_CONNTRACK_NETBIOS_NS=y
+-CONFIG_NF_CONNTRACK_PPTP=y
+-CONFIG_NF_CONNTRACK_SANE=y
+-CONFIG_NF_CONNTRACK_TFTP=y
++# CONFIG_NF_CONNTRACK_H323 is not set
++# CONFIG_NF_CONNTRACK_IRC is not set
++# CONFIG_NF_CONNTRACK_NETBIOS_NS is not set
++# CONFIG_NF_CONNTRACK_PPTP is not set
++# CONFIG_NF_CONNTRACK_SANE is not set
++# CONFIG_NF_CONNTRACK_TFTP is not set
+ CONFIG_NF_CT_NETLINK=y
+ CONFIG_NETFILTER_XT_TARGET_CLASSIFY=y
+ CONFIG_NETFILTER_XT_TARGET_CONNMARK=y
+@@ -160,7 +160,7 @@ CONFIG_NETFILTER_XT_TARGET_MARK=y
+ CONFIG_NETFILTER_XT_TARGET_NFLOG=y
+ CONFIG_NETFILTER_XT_TARGET_NFQUEUE=y
+ CONFIG_NETFILTER_XT_TARGET_TPROXY=y
+-CONFIG_NETFILTER_XT_TARGET_TRACE=y
++# CONFIG_NETFILTER_XT_TARGET_TRACE is not set
+ CONFIG_NETFILTER_XT_TARGET_SECMARK=y
+ CONFIG_NETFILTER_XT_TARGET_TCPMSS=y
+ CONFIG_NETFILTER_XT_MATCH_COMMENT=y
+@@ -224,17 +224,7 @@ CONFIG_NET_CLS_ACT=y
+ CONFIG_CAN=y
+ CONFIG_CAN_FLEXCAN=y
+ CONFIG_CAN_M_CAN=y
+-CONFIG_BT=y
+-CONFIG_BT_RFCOMM=y
+-CONFIG_BT_RFCOMM_TTY=y
+-CONFIG_BT_BNEP=y
+-CONFIG_BT_BNEP_MC_FILTER=y
+-CONFIG_BT_BNEP_PROTO_FILTER=y
+-CONFIG_BT_HIDP=y
+-CONFIG_BT_HCIBTUSB=y
+-CONFIG_BT_HCIUART=y
+-CONFIG_BT_HCIUART_BCSP=y
+-CONFIG_BT_HCIUART_ATH3K=y
++# CONFIG_BT is not set
+ CONFIG_CFG80211=y
+ CONFIG_CFG80211_WEXT=y
+ CONFIG_MAC80211=y
+@@ -337,10 +327,7 @@ CONFIG_KEYBOARD_RPMSG=y
+ CONFIG_KEYBOARD_PF1550_ONKEY=y
+ CONFIG_KEYBOARD_IMX=y
+ # CONFIG_INPUT_MOUSE is not set
+-CONFIG_INPUT_JOYSTICK=y
+-CONFIG_JOYSTICK_XPAD=y
+-CONFIG_JOYSTICK_XPAD_FF=y
+-CONFIG_JOYSTICK_XPAD_LEDS=y
++# CONFIG_INPUT_JOYSTICK is not set
+ CONFIG_INPUT_TABLET=y
+ CONFIG_TABLET_USB_ACECAD=y
+ CONFIG_TABLET_USB_AIPTEK=y
+@@ -429,31 +416,18 @@ CONFIG_REGULATOR_RN5T618=y
+ CONFIG_REGULATOR_TPS65185=y
+ CONFIG_MEDIA_SUPPORT=y
+ CONFIG_MEDIA_CAMERA_SUPPORT=y
+-CONFIG_MEDIA_RADIO_SUPPORT=y
+-CONFIG_MEDIA_RC_SUPPORT=y
+-CONFIG_RC_DEVICES=y
+-CONFIG_IR_GPIO_CIR=y
+-CONFIG_MEDIA_USB_SUPPORT=y
+-CONFIG_USB_VIDEO_CLASS=y
++# CONFIG_MEDIA_RADIO_SUPPORT is not set
++# CONFIG_MEDIA_RC_SUPPORT is not set
++# CONFIG_MEDIA_USB_SUPPORT is not set
+ CONFIG_V4L_PLATFORM_DRIVERS=y
+ CONFIG_VIDEO_MXC_OUTPUT=y
+-CONFIG_VIDEO_MXC_CAPTURE=y
+-CONFIG_MXC_CAMERA_OV5640=y
+-CONFIG_MXC_CAMERA_OV5642=y
+-CONFIG_MXC_CAMERA_OV5640_MIPI=y
+-CONFIG_MXC_TVIN_ADV7180=y
+-CONFIG_MXC_IPU_DEVICE_QUEUE_SDC=y
+-CONFIG_VIDEO_MXC_IPU_OUTPUT=y
++# CONFIG_VIDEO_MXC_CAPTURE is not set
++# CONFIG_VIDEO_MXC_IPU_OUTPUT is not set
+ CONFIG_VIDEO_MXC_PXP_V4L2=y
+-CONFIG_VIDEO_MXC_CSI_CAMERA=y
+-CONFIG_MXC_VADC=y
+-CONFIG_MXC_MIPI_CSI=y
+-CONFIG_MXC_CAMERA_OV5647_MIPI=y
+-CONFIG_SOC_CAMERA=y
++# CONFIG_VIDEO_MXC_CSI_CAMERA is not set
++# CONFIG_SOC_CAMERA is not set
+ CONFIG_V4L_MEM2MEM_DRIVERS=y
+-CONFIG_VIDEO_CODA=y
+-CONFIG_RADIO_SI476X=y
+-CONFIG_SOC_CAMERA_OV2640=y
++# CONFIG_VIDEO_CODA is not set
+ CONFIG_DRM=y
+ CONFIG_DRM_VIVANTE=y
+ CONFIG_FB_MXS=y
+@@ -482,80 +456,58 @@ CONFIG_FRAMEBUFFER_CONSOLE=y
+ CONFIG_LOGO=y
+ CONFIG_SOUND=y
+ CONFIG_SND=y
+-CONFIG_SND_USB_AUDIO=y
++# CONFIG_SND_USB_AUDIO is not set
+ CONFIG_SND_SOC=y
+-CONFIG_SND_IMX_SOC=y
+-CONFIG_SND_SOC_EUKREA_TLV320=y
+-CONFIG_SND_SOC_IMX_WM8960=y
+-CONFIG_SND_SOC_IMX_SII902X=y
+-CONFIG_SND_SOC_IMX_WM8958=y
+-CONFIG_SND_SOC_IMX_CS42888=y
+-CONFIG_SND_SOC_IMX_WM8962=y
+-CONFIG_SND_SOC_IMX_RPMSG=y
+-CONFIG_SND_SOC_IMX_SGTL5000=y
+-CONFIG_SND_SOC_IMX_MQS=y
+-CONFIG_SND_SOC_IMX_SPDIF=y
+-CONFIG_SND_SOC_IMX_MC13783=y
+-CONFIG_SND_SOC_IMX_SI476X=y
+-CONFIG_SND_SOC_IMX_HDMI=y
++# CONFIG_SND_IMX_SOC is not set
+ CONFIG_HIDRAW=y
+ CONFIG_UHID=y
+-CONFIG_HID_A4TECH=y
+-CONFIG_HID_ACRUX=y
+-CONFIG_HID_ACRUX_FF=y
+-CONFIG_HID_APPLE=y
+-CONFIG_HID_BELKIN=y
+-CONFIG_HID_CHERRY=y
+-CONFIG_HID_CHICONY=y
+-CONFIG_HID_PRODIKEYS=y
+-CONFIG_HID_CYPRESS=y
+-CONFIG_HID_DRAGONRISE=y
+-CONFIG_DRAGONRISE_FF=y
+-CONFIG_HID_EMS_FF=y
+-CONFIG_HID_ELECOM=y
+-CONFIG_HID_EZKEY=y
+-CONFIG_HID_HOLTEK=y
+-CONFIG_HID_KEYTOUCH=y
+-CONFIG_HID_KYE=y
+-CONFIG_HID_UCLOGIC=y
+-CONFIG_HID_WALTOP=y
+-CONFIG_HID_GYRATION=y
+-CONFIG_HID_TWINHAN=y
+-CONFIG_HID_KENSINGTON=y
+-CONFIG_HID_LCPOWER=y
+-CONFIG_HID_LOGITECH=y
+-CONFIG_HID_LOGITECH_DJ=y
+-CONFIG_LOGITECH_FF=y
+-CONFIG_LOGIRUMBLEPAD2_FF=y
+-CONFIG_LOGIG940_FF=y
+-CONFIG_HID_MAGICMOUSE=y
+-CONFIG_HID_MICROSOFT=y
+-CONFIG_HID_MONTEREY=y
+-CONFIG_HID_MULTITOUCH=y
+-CONFIG_HID_NTRIG=y
+-CONFIG_HID_ORTEK=y
+-CONFIG_HID_PANTHERLORD=y
+-CONFIG_PANTHERLORD_FF=y
+-CONFIG_HID_PETALYNX=y
+-CONFIG_HID_PICOLCD=y
+-CONFIG_HID_PRIMAX=y
+-CONFIG_HID_ROCCAT=y
+-CONFIG_HID_SAITEK=y
+-CONFIG_HID_SAMSUNG=y
+-CONFIG_HID_SONY=y
+-CONFIG_HID_SPEEDLINK=y
+-CONFIG_HID_SUNPLUS=y
+-CONFIG_HID_GREENASIA=y
+-CONFIG_GREENASIA_FF=y
+-CONFIG_HID_SMARTJOYPLUS=y
+-CONFIG_SMARTJOYPLUS_FF=y
+-CONFIG_HID_TIVO=y
+-CONFIG_HID_TOPSEED=y
+-CONFIG_HID_THRUSTMASTER=y
+-CONFIG_HID_WACOM=y
+-CONFIG_HID_WIIMOTE=y
+-CONFIG_HID_ZEROPLUS=y
+-CONFIG_HID_ZYDACRON=y
++# CONFIG_HID_A4TECH is not set
++# CONFIG_HID_ACRUX is not set
++# CONFIG_HID_APPLE is not set
++# CONFIG_HID_BELKIN is not set
++# CONFIG_HID_CHERRY is not set
++# CONFIG_HID_CHICONY is not set
++# CONFIG_HID_PRODIKEYS is not set
++# CONFIG_HID_CYPRESS is not set
++# CONFIG_HID_DRAGONRISE is not set
++# CONFIG_HID_EMS_FF is not set
++# CONFIG_HID_ELECOM is not set
++# CONFIG_HID_EZKEY is not set
++# CONFIG_HID_HOLTEK is not set
++# CONFIG_HID_KEYTOUCH is not set
++# CONFIG_HID_KYE is not set
++# CONFIG_HID_UCLOGIC is not set
++# CONFIG_HID_WALTOP is not set
++# CONFIG_HID_GYRATION is not set
++# CONFIG_HID_TWINHAN is not set
++# CONFIG_HID_KENSINGTON is not set
++# CONFIG_HID_LCPOWER is not set
++# CONFIG_HID_LOGITECH is not set
++# CONFIG_HID_MAGICMOUSE is not set
++# CONFIG_HID_MICROSOFT is not set
++# CONFIG_HID_MONTEREY is not set
++# CONFIG_HID_MULTITOUCH is not set
++# CONFIG_HID_NTRIG is not set
++# CONFIG_HID_ORTEK is not set
++# CONFIG_HID_PANTHERLORD is not set
++# CONFIG_HID_PETALYNX is not set
++# CONFIG_HID_PICOLCD is not set
++# CONFIG_HID_PRIMAX is not set
++# CONFIG_HID_ROCCAT is not set
++# CONFIG_HID_SAITEK is not set
++# CONFIG_HID_SAMSUNG is not set
++# CONFIG_HID_SONY is not set
++# CONFIG_HID_SPEEDLINK is not set
++# CONFIG_HID_SUNPLUS is not set
++# CONFIG_HID_GREENASIA is not set
++# CONFIG_HID_SMARTJOYPLUS is not set
++# CONFIG_HID_TIVO is not set
++# CONFIG_HID_TOPSEED is not set
++# CONFIG_HID_THRUSTMASTER is not set
++# CONFIG_HID_WACOM is not set
++# CONFIG_HID_WIIMOTE is not set
++# CONFIG_HID_ZEROPLUS is not set
++# CONFIG_HID_ZYDACRON is not set
+ CONFIG_USB_HIDDEV=y
+ CONFIG_USB_ANNOUNCE_NEW_DEVICES=y
+ CONFIG_USB_OTG_WHITELIST=y
+@@ -664,8 +616,9 @@ CONFIG_ZISOFS=y
  CONFIG_UDF_FS=y
  CONFIG_MSDOS_FS=y
  CONFIG_VFAT_FS=y
@@ -80819,6 +81847,21 @@ index bda55725..f6acb8b1 100644
  CONFIG_NTFS_RW=y
  CONFIG_TMPFS=y
  CONFIG_TMPFS_POSIX_ACL=y
+@@ -691,7 +644,7 @@ CONFIG_PANIC_TIMEOUT=5
+ CONFIG_SCHEDSTATS=y
+ CONFIG_TIMER_STATS=y
+ # CONFIG_DEBUG_BUGVERBOSE is not set
+-CONFIG_ENABLE_DEFAULT_TRACERS=y
++# CONFIG_ENABLE_DEFAULT_TRACERS is not set
+ CONFIG_SECURITY_PERF_EVENTS_RESTRICT=y
+ CONFIG_SECURITY=y
+ CONFIG_SECURITYFS=y
+@@ -732,4 +685,5 @@ CONFIG_FONTS=y
+ CONFIG_FONT_8x8=y
+ CONFIG_FONT_8x16=y
+ 
++CONFIG_POWER_SUPPLY=y
+ CONFIG_RN5T618_POWER=y
 diff --git a/vendor/nxp-opensource/kernel_imx/drivers/power/supply/rn5t618_stock_soc.h b/vendor/nxp-opensource/kernel_imx/drivers/power/supply/rn5t618_stock_soc.h
 index cc9b82a0..76bbff77 100644
 --- a/vendor/nxp-opensource/kernel_imx/drivers/power/supply/rn5t618_stock_soc.h
