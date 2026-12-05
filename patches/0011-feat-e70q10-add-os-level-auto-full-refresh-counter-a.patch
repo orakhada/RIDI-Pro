@@ -133,7 +133,7 @@ index bf7071f..818d375 100644
  
  # Ship the complete stock sleep-image collection inside the read-only system image.
 diff --git a/device/ridi/e70q10/e70q10_reference.mk b/device/ridi/e70q10/e70q10_reference.mk
-index 2fe4f5c..97c5baa 100644
+index 2fe4f5c..6203cab 100644
 --- a/device/ridi/e70q10/e70q10_reference.mk
 +++ b/device/ridi/e70q10/e70q10_reference.mk
 @@ -4,6 +4,11 @@
@@ -158,7 +158,7 @@ index 2fe4f5c..97c5baa 100644
      android.hardware.wifi@1.0-service \
      wificond \
      wpa_supplicant \
-@@ -104,15 +112,26 @@ PRODUCT_PROPERTY_OVERRIDES += \
+@@ -104,15 +112,23 @@ PRODUCT_PROPERTY_OVERRIDES += \
      dalvik.vm.dex2oat-filter=speed-profile \
      dalvik.vm.dex2oat-threads=1 \
      dalvik.vm.image-dex2oat-threads=1 \
@@ -178,12 +178,9 @@ index 2fe4f5c..97c5baa 100644
 +    config.disable_bluetooth=true \
 +    config.disable_cameraservice=true \
 +    config.disable_consumerir=true \
-+    config.disable_vrmanager=true \
 +    config.disable_samplingprof=true \
 +    config.disable_serial=true \
 +    config.disable_rtt=true \
-+    config.disable_mediaproj=true \
-+    config.disable_trustmanager=true \
 +    net.dns.cache_size=512 \
 +    net.dns.cache_ttl=600 \
      ro.logd.size=64K \
