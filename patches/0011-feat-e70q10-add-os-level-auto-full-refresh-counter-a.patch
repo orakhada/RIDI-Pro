@@ -69073,6 +69073,18 @@ index 679cb502..f4bf867a 100644
              canvas->drawGlyphs(glyphFunc, glyphCount, innerPaint, x, y, bounds.mLeft, bounds.mTop,
                      bounds.mRight, bounds.mBottom, totalAdvance);
          } else {
+diff --git a/frameworks/base/packages/SystemUI/AndroidManifest.xml b/frameworks/base/packages/SystemUI/AndroidManifest.xml
+index 00b10217..a3fd2370 100644
+--- a/frameworks/base/packages/SystemUI/AndroidManifest.xml
++++ b/frameworks/base/packages/SystemUI/AndroidManifest.xml
+@@ -83,6 +83,7 @@
+     <uses-permission android:name="android.permission.REORDER_TASKS" />
+     <uses-permission android:name="android.permission.REMOVE_TASKS" />
+     <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES" />
++    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+     <uses-permission android:name="android.permission.STOP_APP_SWITCHES" />
+     <uses-permission android:name="android.permission.SET_SCREEN_COMPATIBILITY" />
+     <uses-permission android:name="android.permission.START_ANY_ACTIVITY" />
 diff --git a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml
 index f0d6b1e8..6f323672 100644
 --- a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml
@@ -70058,6 +70070,67 @@ index 2496889f..416c1ab5 100644
      private boolean onHomeTouch(View v, MotionEvent event) {
          if (mHomeBlockedThisTouch && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
              return true;
+diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
+index 48e0fefb..ca4408ba 100644
+--- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
++++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
+@@ -200,6 +200,7 @@ import com.android.systemui.recents.events.activity.UndockingTaskEvent;
+ import com.android.systemui.recents.misc.SystemServicesProxy;
+ import com.android.systemui.ridi.ReaderBarSettings;
+ import com.android.systemui.ridi.ReaderScreensaverController;
++import com.android.systemui.ridi.ReaderTopQuickBarController;
+ import com.android.systemui.stackdivider.Divider;
+ import com.android.systemui.stackdivider.WindowManagerProxy;
+ import com.android.systemui.statusbar.ActivatableNotificationView;
+@@ -361,6 +362,7 @@ public class StatusBar extends SystemUI implements DemoMode,
+      * products without a bistable panel.
+      */
+     private ReaderScreensaverController mScreensaverController;
++    private ReaderTopQuickBarController mTopQuickBarController;
+ 
+     /** The minimum delay in ms between reports of notification visibility. */
+     private static final int VISIBILITY_REPORT_MIN_DELAY_MS = 500;
+@@ -831,6 +833,10 @@ public class StatusBar extends SystemUI implements DemoMode,
+ 
+         Resources res = mContext.getResources();
+         mNotificationShadeDisabled = res.getBoolean(R.bool.config_disableNotificationShade);
++        if (mNotificationShadeDisabled
++                || SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            mTopQuickBarController = new ReaderTopQuickBarController(mContext);
++        }
+         if (res.getBoolean(R.bool.config_enableReaderScreensaver)) {
+             mScreensaverController = new ReaderScreensaverController(mContext);
+         }
+@@ -3767,6 +3773,9 @@ public class StatusBar extends SystemUI implements DemoMode,
+             String action = intent.getAction();
+             if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)) {
+                 KeyboardShortcuts.dismiss();
++                if (mTopQuickBarController != null) {
++                    mTopQuickBarController.dismissImmediate();
++                }
+                 if (mRemoteInputController != null) {
+                     mRemoteInputController.closeRemoteInputs();
+                 }
+@@ -3780,6 +3789,9 @@ public class StatusBar extends SystemUI implements DemoMode,
+                 }
+             }
+             else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
++                if (mTopQuickBarController != null) {
++                    mTopQuickBarController.dismissImmediate();
++                }
+                 finishBarAnimations();
+                 resetUserExpandedStates();
+             }
+@@ -5244,6 +5256,9 @@ public class StatusBar extends SystemUI implements DemoMode,
+ 
+         @Override
+         public void onStartedGoingToSleep() {
++            if (mTopQuickBarController != null) {
++                mTopQuickBarController.dismissImmediate();
++            }
+             notifyHeadsUpGoingToSleep();
+             dismissVolumeDialog();
+             // The one-shot panel overlay covers SystemUI, including a currently
 diff --git a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerConstants.java b/frameworks/base/services/core/java/com/android/server/am/ActivityManagerConstants.java
 index 6c3fe915..1d7bf460 100644
 --- a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerConstants.java
@@ -70146,7 +70219,7 @@ index aaa569c5..4b47ba14 100644
                      + resolveInfo);
          }
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..ad2e12cc 100644
+index fa166411..6e5301cf 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
@@ -70167,7 +70240,16 @@ index fa166411..ad2e12cc 100644
  import android.app.IUiModeManager;
  import android.app.ProgressDialog;
  import android.app.SearchManager;
-@@ -778,6 +781,372 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -360,6 +363,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             "com.android.systemui.screenshot.ScreenshotServiceErrorReceiver";
+     private static final ComponentName RIDI_QUICK_PANEL_COMPONENT = new ComponentName(
+             SYSUI_PACKAGE, "com.android.systemui.ridi.ReaderQuickPanelActivity");
++    private static final String ACTION_RIDI_SHOW_TOP_BAR =
++            "com.android.systemui.ridi.ACTION_SHOW_TOP_BAR";
+ 
+     /**
+      * Keyguard stuff
+@@ -778,6 +783,372 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -70540,7 +70622,7 @@ index fa166411..ad2e12cc 100644
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -789,12 +1158,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -789,12 +1160,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private boolean isRidiPageRefreshEnabled() {
@@ -70555,7 +70637,7 @@ index fa166411..ad2e12cc 100644
              final IBinder compositor = ServiceManager.getService("SurfaceFlinger");
              if (compositor == null) return;
              final Parcel data = Parcel.obtain();
-@@ -820,12 +1189,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -820,12 +1191,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          @Override
          public void run() {
              mRidiQuickKeyLongPressed = true;
@@ -70571,7 +70653,7 @@ index fa166411..ad2e12cc 100644
          }
      };
  
-@@ -1034,6 +1400,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1402,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -70626,7 +70708,7 @@ index fa166411..ad2e12cc 100644
              updateSettings();
          }
  
-@@ -1467,7 +1881,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1467,7 +1883,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
  
          if (count == 2) {
@@ -70640,7 +70722,7 @@ index fa166411..ad2e12cc 100644
          } else if (count == 3) {
              powerMultiPressAction(eventTime, interactive, mTriplePressOnPowerBehavior);
          } else if (interactive && !mBeganFromNonInteractive) {
-@@ -1562,7 +1981,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1562,7 +1983,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          if (mTriplePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
              return 3;
          }
@@ -70651,7 +70733,7 @@ index fa166411..ad2e12cc 100644
              return 2;
          }
          return 1;
-@@ -1764,6 +2185,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +2187,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
@@ -70661,7 +70743,18 @@ index fa166411..ad2e12cc 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2140,6 +2564,60 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2078,6 +2504,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 new SystemGesturesPointerEventListener.Callbacks() {
+                     @Override
+                     public void onSwipeFromTop() {
++                        if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++                            showRidiTopQuickBar();
++                            return;
++                        }
+                         if (mStatusBar != null) {
+                             requestTransientBars(mStatusBar);
+                         }
+@@ -2140,6 +2570,65 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -70684,8 +70777,13 @@ index fa166411..ad2e12cc 100644
 +                        mDownX = motionEvent.getRawX();
 +                        mDownY = motionEvent.getRawY();
 +                        final int width = mUnrestrictedScreenWidth;
-+                        mLeftEdge = mRidiEdgeSwipeFrontlight && (mDownX <= 150);
-+                        mRightEdge = mRidiEdgeSwipeFrontlight && (mDownX >= width - 150 && width > 300);
++                        final int height = mUnrestrictedScreenHeight;
++                        final boolean insideVerticalBody = mDownY > mStatusBarHeight
++                                && (height <= mStatusBarHeight * 2
++                                        || mDownY < height - mStatusBarHeight);
++                        mLeftEdge = mRidiEdgeSwipeFrontlight && insideVerticalBody && (mDownX <= 150);
++                        mRightEdge = mRidiEdgeSwipeFrontlight && insideVerticalBody
++                                && (mDownX >= width - 150 && width > 300);
 +                        if (mLeftEdge) {
 +                            mInitialVal = getRidiBrightness();
 +                        } else if (mRightEdge) {
@@ -70722,7 +70820,7 @@ index fa166411..ad2e12cc 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2820,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2831,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -70774,7 +70872,7 @@ index fa166411..ad2e12cc 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -3401,6 +3924,46 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3401,6 +3935,46 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                      event.getDeviceId(), event.getEventTime(), SystemClock.uptimeMillis(),
                      isRidiPageRefreshEnabled());
              if (delay != 0) return delay;
@@ -70821,7 +70919,7 @@ index fa166411..ad2e12cc 100644
          }
  
          /*
-@@ -3413,12 +3976,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3413,12 +3987,23 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (down && repeatCount == 0) {
                  mRidiQuickKeyLongPressed = false;
                  mHandler.removeCallbacks(mRidiQuickKeyLongPress);
@@ -70848,7 +70946,7 @@ index fa166411..ad2e12cc 100644
                  }
                  mRidiQuickKeyLongPressed = false;
              }
-@@ -5802,6 +6376,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +6387,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -70867,7 +70965,7 @@ index fa166411..ad2e12cc 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6652,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6663,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -70877,7 +70975,25 @@ index fa166411..ad2e12cc 100644
              }
          }
  
-@@ -6783,6 +7370,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6755,6 +7353,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+         }
+     };
+ 
++    private void showRidiTopQuickBar() {
++        if (!isUserSetupComplete() || isKeyguardShowingAndNotOccluded()) {
++            return;
++        }
++        final Intent intent = new Intent(ACTION_RIDI_SHOW_TOP_BAR);
++        intent.setPackage(SYSUI_PACKAGE);
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND | Intent.FLAG_RECEIVER_REGISTERED_ONLY);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT,
++                android.Manifest.permission.STATUS_BAR_SERVICE);
++    }
++
+     private void requestTransientBars(WindowState swipeTarget) {
+         synchronized (mWindowManagerFuncs.getWindowManagerLock()) {
+             if (!isUserSetupComplete()) {
+@@ -6783,6 +7392,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -70886,7 +71002,7 @@ index fa166411..ad2e12cc 100644
          mGoingToSleep = true;
          mRequestedOrGoingToSleep = true;
  
-@@ -6821,6 +7410,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6821,6 +7432,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -70907,6 +71023,1078 @@ index d38678b3..5599c77d 100644
      private Press up;
      private Press down;
      private boolean latched;
+diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
+new file mode 100644
+index 00000000..1ed1b84c
+--- /dev/null
++++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
+@@ -0,0 +1,1066 @@
++/*
++ * Copyright (C) 2026 E70Q10 Android port
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ */
++package com.android.systemui.ridi;
++
++import android.app.ActivityManager;
++import android.app.AlertDialog;
++import android.content.ActivityNotFoundException;
++import android.content.BroadcastReceiver;
++import android.content.ComponentName;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.ResolveInfo;
++import android.database.ContentObserver;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
++import android.graphics.Path;
++import android.graphics.PixelFormat;
++import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.Typeface;
++import android.net.wifi.WifiManager;
++import android.os.BatteryManager;
++import android.os.Handler;
++import android.os.Looper;
++import android.os.PowerManager;
++import android.os.Process;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.text.format.Formatter;
++import android.util.DisplayMetrics;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.View;
++import android.view.ViewConfiguration;
++import android.view.Window;
++import android.view.WindowManager;
++import android.widget.Toast;
++
++import com.android.systemui.statusbar.phone.SystemUIDialog;
++
++import java.util.HashSet;
++import java.util.List;
++import java.util.Locale;
++import java.util.Set;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.LinkedBlockingQueue;
++import java.util.concurrent.ThreadPoolExecutor;
++import java.util.concurrent.TimeUnit;
++
++/**
++ * Transient E-Ink top quick bar triggered by swiping down from the top edge.
++ *
++ * Mirrors the bottom-swipe transient navigation bar: draws zero views/bitmaps
++ * in memory while hidden, presents 6 crisp vector buttons on pure white
++ * (조명, Wi-Fi, CPU, RAM, 배터리, 설정), and auto-hides cleanly.
++ */
++public final class ReaderTopQuickBarController {
++    public static final String ACTION_SHOW_TOP_BAR =
++            "com.android.systemui.ridi.ACTION_SHOW_TOP_BAR";
++
++    private static final String SETTINGS_PACKAGE = "com.android.settings";
++    private static final String QUICK_ACTION_RECEIVER =
++            "com.android.settings.ridi.RidiQuickActionReceiver";
++    private static final String ACTION_TOGGLE_FRONTLIGHT =
++            "com.android.settings.ridi.ACTION_TOGGLE_FRONTLIGHT";
++    private static final String ACTION_SET_CPU_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
++    private static final String EXTRA_CPU_PROFILE = "profile";
++
++    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
++    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
++    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
++
++    private static final long MIN_AUTO_HIDE_MS = 4000L;
++
++    private static final String[] CPU_PROFILE_SHORT = {"절전", "균형", "고성능"};
++    private static final String[] CPU_PROFILE_LABELS = {
++            "절전 (396~792 MHz)",
++            "균형 (396~996 MHz · 기본)",
++            "고성능 (792~996 MHz)"
++    };
++
++    private static final int BTN_FRONTLIGHT = 0;
++    private static final int BTN_WIFI = 1;
++    private static final int BTN_CPU = 2;
++    private static final int BTN_RAM = 3;
++    private static final int BTN_BATTERY = 4;
++    private static final int BTN_SETTINGS = 5;
++    private static final int BTN_COUNT = 6;
++
++    private final Context mContext;
++    private final WindowManager mWindowManager;
++    private final WifiManager mWifiManager;
++    private final ActivityManager mActivityManager;
++    private final Handler mHandler = new Handler(Looper.getMainLooper());
++    private final ExecutorService mWorker = createIdleExpiringExecutor();
++
++    private TopQuickBarView mBarView;
++    private WindowManager.LayoutParams mLayoutParams;
++    private boolean mVisible;
++    private boolean mReceiversRegistered;
++    private AlertDialog mActiveDialog;
++
++    private final Runnable mAutoHideRunnable = this::dismiss;
++
++    private final BroadcastReceiver mShowReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (ACTION_SHOW_TOP_BAR.equals(intent.getAction())) {
++                show();
++            }
++        }
++    };
++
++    private final BroadcastReceiver mLiveStateReceiver = new BroadcastReceiver() {
++        @Override
++        public void onReceive(Context context, Intent intent) {
++            if (!mVisible || mBarView == null) {
++                return;
++            }
++            final String action = intent.getAction();
++            if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
++                mBarView.updateBatteryFromIntent(intent);
++            } else if (WifiManager.WIFI_STATE_CHANGED_ACTION.equals(action)
++                    || WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(action)) {
++                syncWifiState();
++            }
++        }
++    };
++
++    private final ContentObserver mSettingObserver = new ContentObserver(mHandler) {
++        @Override
++        public void onChange(boolean selfChange) {
++            if (!mVisible || mBarView == null) {
++                return;
++            }
++            syncSettingsValues();
++        }
++    };
++
++    private static ExecutorService createIdleExpiringExecutor() {
++        final ThreadPoolExecutor exec = new ThreadPoolExecutor(
++                0, 1, 15L, TimeUnit.SECONDS, new LinkedBlockingQueue<Runnable>());
++        exec.allowCoreThreadTimeOut(true);
++        return exec;
++    }
++
++    public ReaderTopQuickBarController(Context context) {
++        mContext = context;
++        mWindowManager = (WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
++        mWifiManager = (WifiManager) context.getApplicationContext()
++                .getSystemService(Context.WIFI_SERVICE);
++        mActivityManager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
++
++        final IntentFilter showFilter = new IntentFilter(ACTION_SHOW_TOP_BAR);
++        mContext.registerReceiverAsUser(
++                mShowReceiver,
++                UserHandle.ALL,
++                showFilter,
++                android.Manifest.permission.STATUS_BAR_SERVICE,
++                mHandler);
++    }
++
++    public void show() {
++        if (Looper.myLooper() != Looper.getMainLooper()) {
++            mHandler.post(this::show);
++            return;
++        }
++        dismissActiveDialog();
++        ensureBarView();
++        if (!mVisible) {
++            try {
++                mWindowManager.addView(mBarView, mLayoutParams);
++                mVisible = true;
++            } catch (RuntimeException ignored) {
++                return;
++            }
++        }
++        registerLiveReceivers();
++        syncAllState();
++        mBarView.invalidate();
++        rescheduleAutoHide();
++    }
++
++    public void dismiss() {
++        if (Looper.myLooper() != Looper.getMainLooper()) {
++            mHandler.post(this::dismiss);
++            return;
++        }
++        dismissImmediate();
++    }
++
++    public void dismissImmediate() {
++        mHandler.removeCallbacks(mAutoHideRunnable);
++        dismissActiveDialog();
++        unregisterLiveReceivers();
++        if (mVisible && mBarView != null) {
++            try {
++                mWindowManager.removeViewImmediate(mBarView);
++            } catch (RuntimeException ignored) {
++            }
++            mVisible = false;
++        }
++    }
++
++    private void ensureBarView() {
++        if (mBarView != null && mLayoutParams != null) {
++            return;
++        }
++        mBarView = new TopQuickBarView(mContext);
++        mLayoutParams = new WindowManager.LayoutParams(
++                WindowManager.LayoutParams.MATCH_PARENT,
++                WindowManager.LayoutParams.WRAP_CONTENT,
++                WindowManager.LayoutParams.TYPE_STATUS_BAR_PANEL,
++                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
++                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
++                        | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
++                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
++                        | WindowManager.LayoutParams.FLAG_SPLIT_TOUCH,
++                PixelFormat.OPAQUE);
++        mLayoutParams.gravity = Gravity.TOP | Gravity.FILL_HORIZONTAL;
++        mLayoutParams.windowAnimations = 0;
++        mLayoutParams.setTitle("ReaderTopQuickBar");
++    }
++
++    private void registerLiveReceivers() {
++        if (mReceiversRegistered) {
++            return;
++        }
++        final IntentFilter filter = new IntentFilter();
++        filter.addAction(Intent.ACTION_BATTERY_CHANGED);
++        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
++        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
++        final Intent stickyBattery = mContext.registerReceiverAsUser(
++                mLiveStateReceiver, UserHandle.ALL, filter, null, mHandler);
++        if (stickyBattery != null && mBarView != null) {
++            mBarView.updateBatteryFromIntent(stickyBattery);
++        }
++
++        final ContentResolver cr = mContext.getContentResolver();
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_FRONTLIGHT_LEVEL),
++                false, mSettingObserver, UserHandle.USER_ALL);
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_CPU_PROFILE),
++                false, mSettingObserver, UserHandle.USER_ALL);
++        mReceiversRegistered = true;
++    }
++
++    private void unregisterLiveReceivers() {
++        if (!mReceiversRegistered) {
++            return;
++        }
++        try {
++            mContext.unregisterReceiver(mLiveStateReceiver);
++        } catch (IllegalArgumentException ignored) {
++        }
++        try {
++            mContext.getContentResolver().unregisterContentObserver(mSettingObserver);
++        } catch (IllegalArgumentException ignored) {
++        }
++        mReceiversRegistered = false;
++    }
++
++    private void rescheduleAutoHide() {
++        mHandler.removeCallbacks(mAutoHideRunnable);
++        final long timeout = Math.max(MIN_AUTO_HIDE_MS,
++                ReaderBarSettings.getTimeoutMillis(mContext.getContentResolver()));
++        mHandler.postDelayed(mAutoHideRunnable, timeout);
++    }
++
++    private void syncAllState() {
++        syncSettingsValues();
++        syncWifiState();
++        syncRamText();
++        final Intent stickyBattery = mContext.registerReceiver(
++                null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++        if (stickyBattery != null && mBarView != null) {
++            mBarView.updateBatteryFromIntent(stickyBattery);
++        }
++    }
++
++    private void syncSettingsValues() {
++        if (mBarView == null) {
++            return;
++        }
++        final ContentResolver cr = mContext.getContentResolver();
++        final int frontlight = Settings.System.getIntForUser(
++                cr, SETTING_FRONTLIGHT_LEVEL, 0, UserHandle.USER_CURRENT);
++        int cpu = SystemProperties.getInt(PROP_CPU_PROFILE, -1);
++        if (cpu < 0 || cpu > 2) {
++            cpu = Settings.System.getIntForUser(
++                    cr, SETTING_CPU_PROFILE, 1, UserHandle.USER_CURRENT);
++        }
++        mBarView.updateFrontlightAndCpu(frontlight, clamp(cpu, 0, 2));
++    }
++
++    private void syncWifiState() {
++        if (mBarView == null || mWifiManager == null) {
++            return;
++        }
++        final int state = mWifiManager.getWifiState();
++        final boolean enabled = state == WifiManager.WIFI_STATE_ENABLED
++                || state == WifiManager.WIFI_STATE_ENABLING;
++        mBarView.updateWifi(enabled);
++    }
++
++    private void syncRamText() {
++        if (mBarView == null || mActivityManager == null) {
++            return;
++        }
++        final ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
++        mActivityManager.getMemoryInfo(info);
++        final long mb = Math.max(0L, info.availMem / (1024L * 1024L));
++        mBarView.updateRamText(mb + "M");
++    }
++
++    private void handleTap(int button) {
++        switch (button) {
++            case BTN_FRONTLIGHT:
++                sendSettingsQuickAction(ACTION_TOGGLE_FRONTLIGHT, -1);
++                if (mBarView != null) {
++                    mBarView.toggleFrontlightOptimistic();
++                }
++                rescheduleAutoHide();
++                break;
++            case BTN_WIFI:
++                toggleWifi();
++                rescheduleAutoHide();
++                break;
++            case BTN_CPU:
++                cycleCpuProfile();
++                rescheduleAutoHide();
++                break;
++            case BTN_RAM:
++                cleanBackgroundMemory();
++                rescheduleAutoHide();
++                break;
++            case BTN_BATTERY:
++                dismissImmediate();
++                showBatteryDialog();
++                break;
++            case BTN_SETTINGS:
++                dismissImmediate();
++                launchIntent(new Intent(Settings.ACTION_SETTINGS));
++                break;
++            default:
++                break;
++        }
++    }
++
++    private void handleLongPress(int button) {
++        switch (button) {
++            case BTN_FRONTLIGHT:
++                dismissImmediate();
++                launchComponent(mContext.getPackageName(),
++                        "com.android.systemui.ridi.ReaderQuickPanelActivity");
++                break;
++            case BTN_WIFI:
++                dismissImmediate();
++                launchIntent(new Intent(Settings.ACTION_WIFI_SETTINGS));
++                break;
++            case BTN_CPU:
++                dismissImmediate();
++                showCpuProfileDialog();
++                break;
++            case BTN_RAM:
++                dismissImmediate();
++                launchComponent(mContext.getPackageName(),
++                        "com.android.systemui.ridi.ReaderRunningAppsActivity");
++                break;
++            case BTN_BATTERY:
++                dismissImmediate();
++                openBatteryUsageSettings();
++                break;
++            case BTN_SETTINGS:
++                dismissImmediate();
++                launchComponent(mContext.getPackageName(),
++                        "com.android.systemui.ridi.ReaderQuickPanelActivity");
++                break;
++            default:
++                break;
++        }
++    }
++
++    private void sendSettingsQuickAction(String action, int cpuProfile) {
++        final Intent intent = new Intent(action);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        if (cpuProfile >= 0) {
++            intent.putExtra(EXTRA_CPU_PROFILE, cpuProfile);
++        }
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++    }
++
++    private void toggleWifi() {
++        if (mWifiManager == null) {
++            return;
++        }
++        final int state = mWifiManager.getWifiState();
++        final boolean currentlyOn = state == WifiManager.WIFI_STATE_ENABLED
++                || state == WifiManager.WIFI_STATE_ENABLING;
++        final boolean next = !currentlyOn;
++        if (mWifiManager.setWifiEnabled(next) && mBarView != null) {
++            mBarView.updateWifi(next);
++        } else {
++            Toast.makeText(mContext, "Wi-Fi 전환 실패", Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private void cycleCpuProfile() {
++        final int cur = mBarView != null ? mBarView.cpuProfile
++                : clamp(SystemProperties.getInt(PROP_CPU_PROFILE, 1), 0, 2);
++        setCpuProfile((cur + 1) % 3, true);
++    }
++
++    private void setCpuProfile(int mode, boolean showToast) {
++        final int target = clamp(mode, 0, 2);
++        sendSettingsQuickAction(ACTION_SET_CPU_PROFILE, target);
++        if (mBarView != null) {
++            mBarView.updateFrontlightAndCpu(mBarView.frontlightLevel, target);
++        }
++        if (showToast) {
++            Toast.makeText(mContext, "CPU 모드: " + CPU_PROFILE_SHORT[target],
++                    Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private void cleanBackgroundMemory() {
++        if (mActivityManager == null) {
++            return;
++        }
++        mWorker.execute(() -> {
++            final ActivityManager.MemoryInfo before = new ActivityManager.MemoryInfo();
++            mActivityManager.getMemoryInfo(before);
++
++            final Set<String> protectedPkgs = new HashSet<>();
++            protectedPkgs.add("android");
++            protectedPkgs.add("com.android.systemui");
++            protectedPkgs.add("com.android.settings");
++            protectedPkgs.add("com.android.inputmethod.latin");
++            protectedPkgs.add("com.ridi.litelauncher");
++            protectedPkgs.add("com.ridi.paperlauncher");
++
++            final String defaultIme = Settings.Secure.getStringForUser(
++                    mContext.getContentResolver(),
++                    Settings.Secure.DEFAULT_INPUT_METHOD,
++                    UserHandle.USER_CURRENT);
++            if (defaultIme != null) {
++                final int slash = defaultIme.indexOf('/');
++                if (slash > 0) {
++                    protectedPkgs.add(defaultIme.substring(0, slash));
++                }
++            }
++
++            final ResolveInfo homeInfo = mContext.getPackageManager().resolveActivity(
++                    new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0);
++            if (homeInfo != null && homeInfo.activityInfo != null
++                    && homeInfo.activityInfo.packageName != null) {
++                protectedPkgs.add(homeInfo.activityInfo.packageName);
++            }
++
++            final Set<String> targets = new HashSet<>();
++            final List<ActivityManager.RunningAppProcessInfo> procs =
++                    mActivityManager.getRunningAppProcesses();
++            if (procs != null) {
++                for (ActivityManager.RunningAppProcessInfo p : procs) {
++                    if (p.uid < Process.FIRST_APPLICATION_UID
++                            || p.importance <= ActivityManager.RunningAppProcessInfo
++                                    .IMPORTANCE_VISIBLE
++                            || p.pkgList == null) {
++                        continue;
++                    }
++                    for (String pkg : p.pkgList) {
++                        if (!protectedPkgs.contains(pkg)) {
++                            targets.add(pkg);
++                        }
++                    }
++                }
++            }
++
++            int killed = 0;
++            for (String pkg : targets) {
++                try {
++                    mActivityManager.killBackgroundProcesses(pkg);
++                    killed++;
++                } catch (RuntimeException ignored) {
++                }
++            }
++
++            final ActivityManager.MemoryInfo after = new ActivityManager.MemoryInfo();
++            mActivityManager.getMemoryInfo(after);
++            final long freed = Math.max(0L, after.availMem - before.availMem);
++            final long avail = after.availMem;
++            final int count = killed;
++
++            mHandler.post(() -> {
++                final String msg = "정리 완료 (" + count + "개): 여유 "
++                        + Formatter.formatFileSize(mContext, avail)
++                        + (freed > 0 ? " (+" + Formatter.formatFileSize(mContext, freed) + ")" : "");
++                Toast.makeText(mContext, msg, Toast.LENGTH_SHORT).show();
++                if (mVisible && mBarView != null) {
++                    final long mb = Math.max(0L, avail / (1024L * 1024L));
++                    mBarView.updateRamText(mb + "M");
++                }
++            });
++        });
++    }
++
++    private void showCpuProfileDialog() {
++        int current = clamp(SystemProperties.getInt(PROP_CPU_PROFILE, 1), 0, 2);
++        final AlertDialog dialog = new AlertDialog.Builder(
++                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
++                .setTitle("CPU 성능 모드")
++                .setSingleChoiceItems(CPU_PROFILE_LABELS, current, (d, which) -> {
++                    setCpuProfile(which, true);
++                    d.dismiss();
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .create();
++        presentEinkDialog(dialog);
++    }
++
++    private void showBatteryDialog() {
++        final Intent bat = mContext.registerReceiver(
++                null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++        int level = -1;
++        int scale = 100;
++        int status = -1;
++        int plugged = 0;
++        int tempTenths = 0;
++        int voltageMv = 0;
++        int health = BatteryManager.BATTERY_HEALTH_UNKNOWN;
++        if (bat != null) {
++            level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
++            scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
++            status = bat.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
++            plugged = bat.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
++            tempTenths = bat.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0);
++            voltageMv = bat.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0);
++            health = bat.getIntExtra(BatteryManager.EXTRA_HEALTH,
++                    BatteryManager.BATTERY_HEALTH_UNKNOWN);
++        }
++        final int pct = (level >= 0 && scale > 0) ? Math.round(level * 100f / scale) : -1;
++
++        final String statusLabel;
++        if (status == BatteryManager.BATTERY_STATUS_FULL) {
++            statusLabel = "완충됨";
++        } else if (status == BatteryManager.BATTERY_STATUS_CHARGING) {
++            if ((plugged & BatteryManager.BATTERY_PLUGGED_AC) != 0) {
++                statusLabel = "충전 중 (AC)";
++            } else if ((plugged & BatteryManager.BATTERY_PLUGGED_USB) != 0) {
++                statusLabel = "충전 중 (USB)";
++            } else {
++                statusLabel = "충전 중";
++            }
++        } else {
++            statusLabel = "방전 중";
++        }
++
++        final String healthLabel;
++        switch (health) {
++            case BatteryManager.BATTERY_HEALTH_GOOD:
++                healthLabel = "양호";
++                break;
++            case BatteryManager.BATTERY_HEALTH_OVERHEAT:
++                healthLabel = "과열";
++                break;
++            case BatteryManager.BATTERY_HEALTH_DEAD:
++                healthLabel = "교체 필요";
++                break;
++            case BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE:
++                healthLabel = "과전압";
++                break;
++            case BatteryManager.BATTERY_HEALTH_COLD:
++                healthLabel = "저온";
++                break;
++            default:
++                healthLabel = "확인 불가";
++                break;
++        }
++
++        final PowerManager pm = (PowerManager) mContext.getSystemService(Context.POWER_SERVICE);
++        final boolean powerSave = pm != null && pm.isPowerSaveMode();
++
++        final StringBuilder sb = new StringBuilder();
++        sb.append("잔량: ").append(pct >= 0 ? (pct + "%") : "--%").append('\n');
++        sb.append("상태: ").append(statusLabel).append('\n');
++        sb.append("배터리 상태: ").append(healthLabel);
++        if (tempTenths > 0) {
++            sb.append(String.format(Locale.US, "\n온도: %.1f °C", tempTenths / 10f));
++        }
++        if (voltageMv > 0) {
++            sb.append(String.format(Locale.US, "\n전압: %.2f V", voltageMv / 1000f));
++        }
++        sb.append("\n절전 모드: ").append(powerSave ? "켜짐" : "꺼짐");
++
++        final AlertDialog dialog = new AlertDialog.Builder(
++                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
++                .setTitle("배터리 정보")
++                .setMessage(sb.toString())
++                .setPositiveButton("배터리 사용량", (d, w) -> openBatteryUsageSettings())
++                .setNeutralButton("절전 설정", (d, w) -> openBatterySaverSettings())
++                .setNegativeButton("닫기", null)
++                .create();
++        presentEinkDialog(dialog);
++    }
++
++    private void presentEinkDialog(AlertDialog dialog) {
++        dismissActiveDialog();
++        SystemUIDialog.applyFlags(dialog);
++        SystemUIDialog.setShowForAllUsers(dialog, true);
++        SystemUIDialog.registerDismissListener(dialog);
++        final Window window = dialog.getWindow();
++        if (window != null) {
++            window.setWindowAnimations(0);
++            window.setDimAmount(0f);
++            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
++        }
++        dialog.setOnDismissListener(d -> {
++            if (mActiveDialog == dialog) {
++                mActiveDialog = null;
++            }
++        });
++        mActiveDialog = dialog;
++        dialog.show();
++    }
++
++    private void dismissActiveDialog() {
++        if (mActiveDialog != null && mActiveDialog.isShowing()) {
++            try {
++                mActiveDialog.dismiss();
++            } catch (RuntimeException ignored) {
++            }
++        }
++        mActiveDialog = null;
++    }
++
++    private void openBatteryUsageSettings() {
++        if (!launchIntent(new Intent(Intent.ACTION_POWER_USAGE_SUMMARY))) {
++            launchIntent(new Intent(Settings.ACTION_SETTINGS));
++        }
++    }
++
++    private void openBatterySaverSettings() {
++        if (!launchIntent(new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))) {
++            openBatteryUsageSettings();
++        }
++    }
++
++    private boolean launchIntent(Intent intent) {
++        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
++                | Intent.FLAG_ACTIVITY_CLEAR_TOP
++                | Intent.FLAG_ACTIVITY_NO_ANIMATION);
++        try {
++            mContext.startActivityAsUser(intent, UserHandle.CURRENT);
++            return true;
++        } catch (ActivityNotFoundException | SecurityException e) {
++            return false;
++        }
++    }
++
++    private void launchComponent(String pkg, String cls) {
++        final Intent intent = new Intent();
++        intent.setComponent(new ComponentName(pkg, cls));
++        launchIntent(intent);
++    }
++
++    private static int clamp(int value, int min, int max) {
++        return Math.max(min, Math.min(max, value));
++    }
++
++    /** Single custom View rendering the 6 E-Ink top bar buttons via Canvas. */
++    private final class TopQuickBarView extends View {
++        private final float density;
++        private final float scaledDensity;
++        private final int barHeightPx;
++        private final int touchSlop;
++        private final int swipeDismissThresholdPx;
++
++        private final Paint fillPaint = new Paint();
++        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final Paint metaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        private final RectF ovalRect = new RectF();
++        private final Path gearPath = new Path();
++        private final Rect[] buttonRects = new Rect[BTN_COUNT];
++
++        private int frontlightLevel = 0;
++        private int cpuProfile = 1;
++        private boolean wifiEnabled = false;
++        private String ramText = "정리";
++        private int batteryLevel = -1;
++        private boolean batteryCharging = false;
++
++        private int pressedButton = -1;
++        private float downX;
++        private float downY;
++        private boolean tracking;
++        private boolean longPressed;
++        private Runnable longPressRunnable;
++
++        TopQuickBarView(Context context) {
++            super(context);
++            final DisplayMetrics dm = getResources().getDisplayMetrics();
++            density = dm.density;
++            scaledDensity = dm.scaledDensity;
++            barHeightPx = Math.round(56f * density);
++            touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
++            swipeDismissThresholdPx = Math.round(24f * density);
++
++            for (int i = 0; i < BTN_COUNT; i++) {
++                buttonRects[i] = new Rect();
++            }
++
++            metaPaint.setColor(Color.BLACK);
++            metaPaint.setTextSize(11f * scaledDensity);
++            metaPaint.setTextAlign(Paint.Align.CENTER);
++            metaPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
++        }
++
++        void updateFrontlightAndCpu(int frontlight, int cpu) {
++            if (frontlightLevel != frontlight || cpuProfile != cpu) {
++                frontlightLevel = frontlight;
++                cpuProfile = cpu;
++                invalidate();
++            }
++        }
++
++        void toggleFrontlightOptimistic() {
++            frontlightLevel = frontlightLevel > 0 ? 0 : 30;
++            invalidate();
++        }
++
++        void updateWifi(boolean enabled) {
++            if (wifiEnabled != enabled) {
++                wifiEnabled = enabled;
++                invalidate();
++            }
++        }
++
++        void updateRamText(String text) {
++            if (text != null && !text.equals(ramText)) {
++                ramText = text;
++                invalidate();
++            }
++        }
++
++        void updateBatteryFromIntent(Intent intent) {
++            final int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
++            final int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
++            final int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
++            final int pct = (level >= 0 && scale > 0) ? Math.round(level * 100f / scale) : -1;
++            final boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
++                    || status == BatteryManager.BATTERY_STATUS_FULL;
++            if (pct != batteryLevel || charging != batteryCharging) {
++                batteryLevel = pct;
++                batteryCharging = charging;
++                invalidate();
++            }
++        }
++
++        @Override
++        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
++            final int width = MeasureSpec.getSize(widthMeasureSpec);
++            setMeasuredDimension(width, barHeightPx);
++        }
++
++        @Override
++        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
++            super.onSizeChanged(w, h, oldw, oldh);
++            final int padH = Math.round(8f * density);
++            final int usableW = Math.max(BTN_COUNT, w - padH * 2);
++            final int bottom = h - Math.round(2f * density);
++            for (int i = 0; i < BTN_COUNT; i++) {
++                final int left = padH + (usableW * i) / BTN_COUNT;
++                final int right = padH + (usableW * (i + 1)) / BTN_COUNT;
++                buttonRects[i].set(left, 0, right, bottom);
++            }
++        }
++
++        @Override
++        protected void onDraw(Canvas canvas) {
++            final int w = getWidth();
++            final int h = getHeight();
++            fillPaint.setStyle(Paint.Style.FILL);
++            fillPaint.setColor(Color.WHITE);
++            canvas.drawRect(0, 0, w, h, fillPaint);
++
++            drawFrontlightIcon(canvas, buttonRects[BTN_FRONTLIGHT]);
++            drawWifiIcon(canvas, buttonRects[BTN_WIFI]);
++            drawCpuProfileButton(canvas, buttonRects[BTN_CPU]);
++            drawRamCleanButton(canvas, buttonRects[BTN_RAM]);
++            drawBatteryIndicator(canvas, buttonRects[BTN_BATTERY]);
++            drawSettingsGear(canvas, buttonRects[BTN_SETTINGS]);
++
++            if (pressedButton >= 0 && pressedButton < BTN_COUNT) {
++                fillPaint.setStyle(Paint.Style.FILL);
++                fillPaint.setColor(0x28000000);
++                canvas.drawRect(buttonRects[pressedButton], fillPaint);
++            }
++
++            strokePaint.setStyle(Paint.Style.STROKE);
++            strokePaint.setStrokeWidth(Math.max(2f, 1.5f * density));
++            strokePaint.setColor(Color.BLACK);
++            final float lineY = h - strokePaint.getStrokeWidth() / 2f;
++            canvas.drawLine(0, lineY, w, lineY, strokePaint);
++        }
++
++        private void drawFrontlightIcon(Canvas canvas, Rect r) {
++            final boolean on = frontlightLevel > 0;
++            final float cx = r.exactCenterX();
++            final float cy = r.exactCenterY() - 5f * density;
++            final int color = on ? Color.BLACK : 0xFF888888;
++            strokePaint.setStyle(Paint.Style.STROKE);
++            strokePaint.setStrokeCap(Paint.Cap.ROUND);
++            strokePaint.setColor(color);
++            strokePaint.setStrokeWidth(1.8f * density);
++
++            canvas.drawCircle(cx, cy, 4.5f * density, strokePaint);
++            final float r1 = 7f * density;
++            final float r2 = 10f * density;
++            final int rays = on ? 8 : 4;
++            for (int i = 0; i < rays; i++) {
++                final double ang = (Math.PI * 2.0 * i) / rays;
++                final float cos = (float) Math.cos(ang);
++                final float sin = (float) Math.sin(ang);
++                canvas.drawLine(cx + r1 * cos, cy + r1 * sin,
++                        cx + r2 * cos, cy + r2 * sin, strokePaint);
++            }
++            metaPaint.setColor(on ? Color.BLACK : 0xFF666666);
++            canvas.drawText(on ? "조명" : "꺼짐", cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawWifiIcon(Canvas canvas, Rect r) {
++            final float cx = r.exactCenterX();
++            final float cy = r.exactCenterY() + 1f * density;
++            strokePaint.setStyle(Paint.Style.STROKE);
++            strokePaint.setStrokeCap(Paint.Cap.ROUND);
++            strokePaint.setColor(wifiEnabled ? Color.BLACK : 0xFF888888);
++            strokePaint.setStrokeWidth(2f * density);
++
++            final float[] radii = {12f * density, 8f * density, 4.5f * density};
++            for (float rad : radii) {
++                ovalRect.set(cx - rad, cy - rad, cx + rad, cy + rad);
++                canvas.drawArc(ovalRect, -135f, 90f, false, strokePaint);
++            }
++            fillPaint.setStyle(Paint.Style.FILL);
++            fillPaint.setColor(wifiEnabled ? Color.BLACK : 0xFF888888);
++            canvas.drawCircle(cx, cy, 1.8f * density, fillPaint);
++
++            if (!wifiEnabled) {
++                strokePaint.setColor(Color.BLACK);
++                canvas.drawLine(cx - 10f * density, cy - 12f * density,
++                        cx + 10f * density, cy + 4f * density, strokePaint);
++            }
++            metaPaint.setColor(wifiEnabled ? Color.BLACK : 0xFF666666);
++            canvas.drawText(wifiEnabled ? "Wi-Fi" : "끔", cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawCpuProfileButton(Canvas canvas, Rect r) {
++            final float cx = r.exactCenterX();
++            final float cy = r.exactCenterY() - 5f * density;
++            final float hw = 15f * density;
++            final float hh = 9f * density;
++            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
++            final int mode = clamp(cpuProfile, 0, 2);
++
++            if (mode == 2) {
++                fillPaint.setStyle(Paint.Style.FILL);
++                fillPaint.setColor(Color.BLACK);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, fillPaint);
++                metaPaint.setColor(Color.WHITE);
++            } else {
++                strokePaint.setStyle(Paint.Style.STROKE);
++                strokePaint.setColor(mode == 0 ? 0xFF777777 : Color.BLACK);
++                strokePaint.setStrokeWidth((mode == 0 ? 1.4f : 1.6f) * density);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
++                metaPaint.setColor(mode == 0 ? 0xFF666666 : Color.BLACK);
++            }
++            final Paint.FontMetrics fm = metaPaint.getFontMetrics();
++            canvas.drawText("CPU", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
++
++            metaPaint.setColor(mode == 0 ? 0xFF666666 : Color.BLACK);
++            canvas.drawText(CPU_PROFILE_SHORT[mode], cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawRamCleanButton(Canvas canvas, Rect r) {
++            final float cx = r.exactCenterX();
++            final float cy = r.exactCenterY() - 5f * density;
++            final float hw = 15f * density;
++            final float hh = 9f * density;
++            strokePaint.setStyle(Paint.Style.STROKE);
++            strokePaint.setColor(Color.BLACK);
++            strokePaint.setStrokeWidth(1.6f * density);
++            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
++            canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
++
++            metaPaint.setColor(Color.BLACK);
++            final Paint.FontMetrics fm = metaPaint.getFontMetrics();
++            canvas.drawText("RAM", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
++            canvas.drawText(ramText, cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawBatteryIndicator(Canvas canvas, Rect r) {
++            final float cx = r.exactCenterX();
++            final float cy = r.exactCenterY() - 5f * density;
++            final float bw = 24f * density;
++            final float bh = 12f * density;
++            final float left = cx - bw / 2f - 1f * density;
++            final float top = cy - bh / 2f;
++
++            strokePaint.setStyle(Paint.Style.STROKE);
++            strokePaint.setColor(Color.BLACK);
++            strokePaint.setStrokeWidth(1.6f * density);
++            canvas.drawRect(left, top, left + bw, top + bh, strokePaint);
++
++            fillPaint.setStyle(Paint.Style.FILL);
++            fillPaint.setColor(Color.BLACK);
++            canvas.drawRect(left + bw, cy - 3f * density,
++                    left + bw + 2.5f * density, cy + 3f * density, fillPaint);
++
++            if (batteryLevel >= 0) {
++                final float pad = 2f * density;
++                final float innerW = Math.max(0f, (bw - 2f * pad) * (batteryLevel / 100f));
++                canvas.drawRect(left + pad, top + pad, left + pad + innerW,
++                        top + bh - pad, fillPaint);
++            }
++
++            final String pctText = (batteryLevel >= 0 ? (batteryLevel + "%") : "--%")
++                    + (batteryCharging ? "+" : "");
++            metaPaint.setColor(Color.BLACK);
++            canvas.drawText(pctText, cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawSettingsGear(Canvas canvas, Rect r) {
++            final float cx = r.exactCenterX();
++            final float cy = r.exactCenterY() - 5f * density;
++            gearPath.reset();
++            final int teeth = 8;
++            final float rOuter = 9.5f * density;
++            final float rInner = 6.8f * density;
++            for (int i = 0; i < teeth * 2; i++) {
++                final double angle = Math.PI * i / teeth;
++                final float rad = (i % 2 == 0) ? rOuter : rInner;
++                final float px = cx + (float) (Math.cos(angle) * rad);
++                final float py = cy + (float) (Math.sin(angle) * rad);
++                if (i == 0) {
++                    gearPath.moveTo(px, py);
++                } else {
++                    gearPath.lineTo(px, py);
++                }
++            }
++            gearPath.close();
++
++            strokePaint.setStyle(Paint.Style.STROKE);
++            strokePaint.setColor(Color.BLACK);
++            strokePaint.setStrokeWidth(1.8f * density);
++            canvas.drawPath(gearPath, strokePaint);
++            canvas.drawCircle(cx, cy, 3.2f * density, strokePaint);
++
++            metaPaint.setColor(Color.BLACK);
++            canvas.drawText("설정", cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private int hitTest(int x, int y) {
++            for (int i = 0; i < BTN_COUNT; i++) {
++                if (buttonRects[i].contains(x, y)) {
++                    return i;
++                }
++            }
++            return -1;
++        }
++
++        private void cancelPendingLongPress() {
++            if (longPressRunnable != null) {
++                removeCallbacks(longPressRunnable);
++                longPressRunnable = null;
++            }
++        }
++
++        @Override
++        public boolean onTouchEvent(MotionEvent event) {
++            final int action = event.getActionMasked();
++            if (action == MotionEvent.ACTION_OUTSIDE) {
++                dismissImmediate();
++                return true;
++            }
++            switch (action) {
++                case MotionEvent.ACTION_DOWN: {
++                    downX = event.getX();
++                    downY = event.getY();
++                    tracking = true;
++                    longPressed = false;
++                    pressedButton = hitTest(Math.round(downX), Math.round(downY));
++                    invalidate();
++                    cancelPendingLongPress();
++                    if (pressedButton >= 0) {
++                        final int target = pressedButton;
++                        longPressRunnable = () -> {
++                            if (tracking && pressedButton == target) {
++                                longPressed = true;
++                                tracking = false;
++                                pressedButton = -1;
++                                invalidate();
++                                handleLongPress(target);
++                            }
++                        };
++                        postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
++                    }
++                    rescheduleAutoHide();
++                    return true;
++                }
++                case MotionEvent.ACTION_MOVE: {
++                    if (!tracking) {
++                        return true;
++                    }
++                    final float dx = event.getX() - downX;
++                    final float dy = event.getY() - downY;
++                    if (dy < -swipeDismissThresholdPx) {
++                        cancelPendingLongPress();
++                        tracking = false;
++                        pressedButton = -1;
++                        dismissImmediate();
++                        return true;
++                    }
++                    if (Math.hypot(dx, dy) > touchSlop) {
++                        cancelPendingLongPress();
++                        if (pressedButton >= 0) {
++                            pressedButton = -1;
++                            invalidate();
++                        }
++                    }
++                    return true;
++                }
++                case MotionEvent.ACTION_UP: {
++                    cancelPendingLongPress();
++                    final int target = pressedButton;
++                    final boolean fireTap = tracking && !longPressed && target >= 0;
++                    tracking = false;
++                    pressedButton = -1;
++                    invalidate();
++                    if (fireTap) {
++                        handleTap(target);
++                    }
++                    return true;
++                }
++                case MotionEvent.ACTION_CANCEL:
++                    cancelPendingLongPress();
++                    tracking = false;
++                    longPressed = false;
++                    pressedButton = -1;
++                    invalidate();
++                    return true;
++                default:
++                    return super.onTouchEvent(event);
++            }
++        }
++    }
++}
 diff --git a/frameworks/native/opengl/libs/EGL/eglApi.cpp b/frameworks/native/opengl/libs/EGL/eglApi.cpp
 index 0214b0e..ab924ee 100644
 --- a/frameworks/native/opengl/libs/EGL/eglApi.cpp
