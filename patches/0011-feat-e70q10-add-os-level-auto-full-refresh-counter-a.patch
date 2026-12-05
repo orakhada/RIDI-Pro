@@ -65452,10 +65452,10 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..f0cea1f
+index 0000000..4a2e739
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
-@@ -0,0 +1,2960 @@
+@@ -0,0 +1,3114 @@
 +package com.ridi.litelauncher;
 +
 +import android.app.Activity;
@@ -65562,8 +65562,21 @@ index 0000000..f0cea1f
 +    private static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
 +    private static final String EXTRA_CPU_PROFILE = "profile";
++    private static final String ACTION_SET_REFRESH_WAVEFORM =
++            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
++    private static final String EXTRA_REFRESH_WAVEFORM = "waveform";
 +    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
 +    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
++    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
++
++    private static final int[] REFRESH_WAVEFORM_VALUES = {2, 4, 5, 3};
++    private static final String[] REFRESH_WAVEFORM_SHORT = {"GC16", "Regal", "Regal+", "GL16"};
++    private static final String[] REFRESH_WAVEFORM_LABELS = {
++            "GC16 (완전 초기화 · 기본값)",
++            "Regal (리갈 모드 · 깜빡임 없음)",
++            "Regal+Dither (디더링 리갈 · 만화 권장)",
++            "GL16 (라이트 16계조 모드)"
++    };
 +
 +    private static final String[] CPU_PROFILE_SHORT = {"절전", "균형", "고성능"};
 +    private static final String[] CPU_PROFILE_LABELS = {
@@ -65637,6 +65650,7 @@ index 0000000..f0cea1f
 +    private boolean statusReceiverRegistered;
 +    private boolean frontlightObserverRegistered;
 +    private boolean cpuProfileObserverRegistered;
++    private boolean waveformObserverRegistered;
 +
 +    private final ContentObserver frontlightObserver = new ContentObserver(mainHandler) {
 +        @Override
@@ -65652,6 +65666,15 @@ index 0000000..f0cea1f
 +        public void onChange(boolean selfChange) {
 +            if (homeView != null) {
 +                homeView.syncCpuProfileState(true);
++            }
++        }
++    };
++
++    private final ContentObserver waveformObserver = new ContentObserver(mainHandler) {
++        @Override
++        public void onChange(boolean selfChange) {
++            if (homeView != null) {
++                homeView.syncRefreshWaveformState(true);
 +            }
 +        }
 +    };
@@ -65785,6 +65808,16 @@ index 0000000..f0cea1f
 +            }
 +        }
 +        homeView.syncCpuProfileState(false);
++        if (!waveformObserverRegistered) {
++            try {
++                getContentResolver().registerContentObserver(
++                        Settings.System.getUriFor(SETTING_REFRESH_WAVEFORM),
++                        false, waveformObserver);
++                waveformObserverRegistered = true;
++            } catch (SecurityException | IllegalArgumentException ignored) {
++            }
++        }
++        homeView.syncRefreshWaveformState(false);
 +        homeView.syncSystemStatus(false);
 +    }
 +
@@ -65802,6 +65835,7 @@ index 0000000..f0cea1f
 +            homeView.syncClock(true);
 +            homeView.syncFrontlightState(false);
 +            homeView.syncCpuProfileState(false);
++            homeView.syncRefreshWaveformState(false);
 +            homeView.syncSystemStatus(false);
 +            homeView.loadCurrentPageIconsIfNeeded();
 +        }
@@ -65827,6 +65861,10 @@ index 0000000..f0cea1f
 +        if (cpuProfileObserverRegistered) {
 +            getContentResolver().unregisterContentObserver(cpuProfileObserver);
 +            cpuProfileObserverRegistered = false;
++        }
++        if (waveformObserverRegistered) {
++            getContentResolver().unregisterContentObserver(waveformObserver);
++            waveformObserverRegistered = false;
 +        }
 +        if (reloadPending) {
 +            mainHandler.removeCallbacks(reloadAppsRunnable);
@@ -65958,6 +65996,7 @@ index 0000000..f0cea1f
 +        private final Rect dockRect = new Rect();
 +        private final Rect footerRect = new Rect();
 +        private final Rect lightBtnRect = new Rect();
++        private final Rect waveformBtnRect = new Rect();
 +        private final Rect wifiBtnRect = new Rect();
 +        private final Rect cpuBtnRect = new Rect();
 +        private final Rect cleanBtnRect = new Rect();
@@ -66001,6 +66040,7 @@ index 0000000..f0cea1f
 +        private String longDateText = "";
 +        private String systemStatusText = "";
 +        private int frontlightLevel = 0;
++        private int refreshWaveform = 2;
 +        private int cpuProfile = 1;
 +        private int batteryLevel = -1;
 +        private boolean batteryCharging;
@@ -66029,6 +66069,7 @@ index 0000000..f0cea1f
 +        private static final int TARGET_SLEEP = 12;
 +        private static final int TARGET_DOCK = 13;
 +        private static final int TARGET_CPU = 14;
++        private static final int TARGET_WAVEFORM = 15;
 +
 +        LiteHomeView(Context context) {
 +            super(context);
@@ -66275,6 +66316,33 @@ index 0000000..f0cea1f
 +            }
 +        }
 +
++        void syncRefreshWaveformState(boolean redraw) {
++            int wf = 2;
++            try {
++                wf = Settings.System.getInt(getContentResolver(), SETTING_REFRESH_WAVEFORM, 2);
++            } catch (SecurityException ignored) {
++            }
++            if (refreshWaveformIndex(wf) < 0) {
++                wf = 2;
++            }
++            if (wf != refreshWaveform) {
++                refreshWaveform = wf;
++                if (redraw && !headerRect.isEmpty()) {
++                    invalidate(headerRect);
++                }
++            }
++        }
++
++        void setRefreshWaveformLocal(int waveform) {
++            int valid = refreshWaveformIndex(waveform) >= 0 ? waveform : 2;
++            if (valid != refreshWaveform) {
++                refreshWaveform = valid;
++                if (!headerRect.isEmpty()) {
++                    invalidate(headerRect);
++                }
++            }
++        }
++
 +        void syncSystemStatus(boolean redraw) {
 +            if (destroyed || executor.isShutdown()) return;
 +            executor.execute(() -> {
@@ -66412,6 +66480,7 @@ index 0000000..f0cea1f
 +            int cleanW = Math.round(42f * density);
 +            int cpuW = Math.round(44f * density);
 +            int wifiW = Math.round(42f * density);
++            int waveformW = Math.round(46f * density);
 +            int lightW = Math.round(42f * density);
 +            int x = w - padR;
 +            int btnTop = 0;
@@ -66426,6 +66495,8 @@ index 0000000..f0cea1f
 +            x -= cpuW;
 +            wifiBtnRect.set(x - wifiW, btnTop, x, btnBottom);
 +            x -= wifiW;
++            waveformBtnRect.set(x - waveformW, btnTop, x, btnBottom);
++            x -= waveformW;
 +            lightBtnRect.set(x - lightW, btnTop, x, btnBottom);
 +
 +            if (layoutStyle == LAYOUT_BIG_CLOCK) {
@@ -66962,6 +67033,7 @@ index 0000000..f0cea1f
 +            }
 +
 +            drawFrontlightIcon(canvas, lightBtnRect);
++            drawRefreshWaveformButton(canvas, waveformBtnRect);
 +            drawWifiIcon(canvas, wifiBtnRect);
 +            drawCpuProfileButton(canvas, cpuBtnRect);
 +            drawRamCleanButton(canvas, cleanBtnRect);
@@ -66969,6 +67041,7 @@ index 0000000..f0cea1f
 +            drawSettingsGear(canvas, settingsBtnRect);
 +
 +            if (pressedTarget == TARGET_FRONTLIGHT) highlightRect(canvas, lightBtnRect);
++            else if (pressedTarget == TARGET_WAVEFORM) highlightRect(canvas, waveformBtnRect);
 +            else if (pressedTarget == TARGET_WIFI) highlightRect(canvas, wifiBtnRect);
 +            else if (pressedTarget == TARGET_CPU) highlightRect(canvas, cpuBtnRect);
 +            else if (pressedTarget == TARGET_CLEAN) highlightRect(canvas, cleanBtnRect);
@@ -67060,6 +67133,34 @@ index 0000000..f0cea1f
 +
 +            metaPaint.setColor(mode == 0 ? 0xFF666666 : Color.BLACK);
 +            canvas.drawText(CPU_PROFILE_SHORT[mode], cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawRefreshWaveformButton(Canvas canvas, Rect r) {
++            float cx = r.exactCenterX();
++            float cy = r.exactCenterY() - 3f * density;
++            float hw = 14f * density;
++            float hh = 9f * density;
++            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
++            int idx = Math.max(0, refreshWaveformIndex(refreshWaveform));
++            boolean regal = (refreshWaveform == 4 || refreshWaveform == 5);
++
++            if (regal) {
++                fillPaint.setStyle(Paint.Style.FILL);
++                fillPaint.setColor(Color.BLACK);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, fillPaint);
++                metaPaint.setColor(Color.WHITE);
++            } else {
++                strokePaint.setStyle(Paint.Style.STROKE);
++                strokePaint.setColor(Color.BLACK);
++                strokePaint.setStrokeWidth(1.6f * density);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
++                metaPaint.setColor(Color.BLACK);
++            }
++            Paint.FontMetrics fm = metaPaint.getFontMetrics();
++            canvas.drawText("EPD", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
++
++            metaPaint.setColor(Color.BLACK);
++            canvas.drawText(REFRESH_WAVEFORM_SHORT[idx], cx, r.bottom - 5f * density, metaPaint);
 +        }
 +
 +        private void drawRamCleanButton(Canvas canvas, Rect r) {
@@ -67488,6 +67589,8 @@ index 0000000..f0cea1f
 +            pressedSlot = -1;
 +            if (lightBtnRect.contains(x, y)) {
 +                pressedTarget = TARGET_FRONTLIGHT;
++            } else if (waveformBtnRect.contains(x, y)) {
++                pressedTarget = TARGET_WAVEFORM;
 +            } else if (wifiBtnRect.contains(x, y)) {
 +                pressedTarget = TARGET_WIFI;
 +            } else if (cpuBtnRect.contains(x, y)) {
@@ -67542,6 +67645,8 @@ index 0000000..f0cea1f
 +                invalidate();
 +                if (target == TARGET_FRONTLIGHT) {
 +                    openFrontlightSettings();
++                } else if (target == TARGET_WAVEFORM) {
++                    pickRefreshWaveformDialog();
 +                } else if (target == TARGET_WIFI) {
 +                    openDeviceWifiSettings();
 +                } else if (target == TARGET_CPU) {
@@ -67586,6 +67691,9 @@ index 0000000..f0cea1f
 +            switch (target) {
 +                case TARGET_FRONTLIGHT:
 +                    toggleFrontlight();
++                    break;
++                case TARGET_WAVEFORM:
++                    cycleRefreshWaveform();
 +                    break;
 +                case TARGET_WIFI:
 +                    toggleWifi();
@@ -67700,6 +67808,52 @@ index 0000000..f0cea1f
 +        homeView.setCpuProfileLocal(clamped);
 +        Toast.makeText(this, "CPU 모드: " + CPU_PROFILE_LABELS[clamped],
 +                Toast.LENGTH_SHORT).show();
++    }
++
++    private static int refreshWaveformIndex(int waveform) {
++        for (int i = 0; i < REFRESH_WAVEFORM_VALUES.length; i++) {
++            if (REFRESH_WAVEFORM_VALUES[i] == waveform) {
++                return i;
++            }
++        }
++        return -1;
++    }
++
++    private void cycleRefreshWaveform() {
++        int idx = refreshWaveformIndex(homeView.refreshWaveform);
++        int nextIdx = (idx < 0) ? 0 : (idx + 1) % REFRESH_WAVEFORM_VALUES.length;
++        setRefreshWaveform(REFRESH_WAVEFORM_VALUES[nextIdx]);
++    }
++
++    private void setRefreshWaveform(int waveform) {
++        int idx = refreshWaveformIndex(waveform);
++        if (idx < 0) {
++            idx = 0;
++            waveform = REFRESH_WAVEFORM_VALUES[0];
++        }
++        Intent i = new Intent(ACTION_SET_REFRESH_WAVEFORM);
++        i.setClassName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER);
++        i.putExtra(EXTRA_REFRESH_WAVEFORM, waveform);
++        try {
++            sendBroadcast(i);
++        } catch (RuntimeException ignored) {
++        }
++        homeView.setRefreshWaveformLocal(waveform);
++        Toast.makeText(this, "새로고침 방식: " + REFRESH_WAVEFORM_LABELS[idx],
++                Toast.LENGTH_SHORT).show();
++    }
++
++    private void pickRefreshWaveformDialog() {
++        int checked = Math.max(0, refreshWaveformIndex(homeView.refreshWaveform));
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("새로고침 방식 선택")
++                .setSingleChoiceItems(REFRESH_WAVEFORM_LABELS, checked,
++                        (dialog, which) -> {
++                            dialog.dismiss();
++                            setRefreshWaveform(REFRESH_WAVEFORM_VALUES[which]);
++                        })
++                .setNeutralButton("상세 설정", (dialog, which) -> openRefreshSettings())
++                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
 +    private void pickCpuProfileDialog() {
@@ -71025,10 +71179,10 @@ index d38678b3..5599c77d 100644
      private boolean latched;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..1ed1b84c
+index 00000000..c2c27a4c
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,1066 @@
+@@ -0,0 +1,1187 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -71104,10 +71258,17 @@ index 00000000..1ed1b84c
 +    private static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
 +    private static final String EXTRA_CPU_PROFILE = "profile";
++    private static final String ACTION_SET_REFRESH_WAVEFORM =
++            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
++    private static final String EXTRA_REFRESH_WAVEFORM = "waveform";
++    private static final String REFRESH_DIALOG_ACTIVITY =
++            "com.android.settings.ridi.RidiRefreshDialogActivity";
 +
 +    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
 +    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
 +    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
++    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
++    private static final String PROP_REFRESH_WAVEFORM = "sys.ridi.epd.refresh_waveform";
 +
 +    private static final long MIN_AUTO_HIDE_MS = 4000L;
 +
@@ -71117,14 +71278,23 @@ index 00000000..1ed1b84c
 +            "균형 (396~996 MHz · 기본)",
 +            "고성능 (792~996 MHz)"
 +    };
++    private static final int[] REFRESH_WAVEFORM_VALUES = {2, 4, 5, 3};
++    private static final String[] REFRESH_WAVEFORM_SHORT = {"GC16", "Regal", "Regal+", "GL16"};
++    private static final String[] REFRESH_WAVEFORM_LABELS = {
++            "GC16 (완전 초기화 · 기본값)",
++            "Regal (리갈 모드 · 깜빡임 없음)",
++            "Regal+Dither (디더링 리갈 · 만화 권장)",
++            "GL16 (라이트 16계조 모드)"
++    };
 +
 +    private static final int BTN_FRONTLIGHT = 0;
-+    private static final int BTN_WIFI = 1;
-+    private static final int BTN_CPU = 2;
-+    private static final int BTN_RAM = 3;
-+    private static final int BTN_BATTERY = 4;
-+    private static final int BTN_SETTINGS = 5;
-+    private static final int BTN_COUNT = 6;
++    private static final int BTN_WAVEFORM = 1;
++    private static final int BTN_WIFI = 2;
++    private static final int BTN_CPU = 3;
++    private static final int BTN_RAM = 4;
++    private static final int BTN_BATTERY = 5;
++    private static final int BTN_SETTINGS = 6;
++    private static final int BTN_COUNT = 7;
 +
 +    private final Context mContext;
 +    private final WindowManager mWindowManager;
@@ -71282,6 +71452,9 @@ index 00000000..1ed1b84c
 +        cr.registerContentObserver(
 +                Settings.System.getUriFor(SETTING_CPU_PROFILE),
 +                false, mSettingObserver, UserHandle.USER_ALL);
++        cr.registerContentObserver(
++                Settings.System.getUriFor(SETTING_REFRESH_WAVEFORM),
++                false, mSettingObserver, UserHandle.USER_ALL);
 +        mReceiversRegistered = true;
 +    }
 +
@@ -71330,7 +71503,15 @@ index 00000000..1ed1b84c
 +            cpu = Settings.System.getIntForUser(
 +                    cr, SETTING_CPU_PROFILE, 1, UserHandle.USER_CURRENT);
 +        }
-+        mBarView.updateFrontlightAndCpu(frontlight, clamp(cpu, 0, 2));
++        int waveform = Settings.System.getIntForUser(
++                cr, SETTING_REFRESH_WAVEFORM, -1, UserHandle.USER_CURRENT);
++        if (refreshWaveformIndex(waveform) < 0) {
++            waveform = SystemProperties.getInt(PROP_REFRESH_WAVEFORM, 2);
++        }
++        if (refreshWaveformIndex(waveform) < 0) {
++            waveform = 2;
++        }
++        mBarView.updateControlStates(frontlight, waveform, clamp(cpu, 0, 2));
 +    }
 +
 +    private void syncWifiState() {
@@ -71356,10 +71537,14 @@ index 00000000..1ed1b84c
 +    private void handleTap(int button) {
 +        switch (button) {
 +            case BTN_FRONTLIGHT:
-+                sendSettingsQuickAction(ACTION_TOGGLE_FRONTLIGHT, -1);
++                sendSettingsQuickAction(ACTION_TOGGLE_FRONTLIGHT, null, -1);
 +                if (mBarView != null) {
 +                    mBarView.toggleFrontlightOptimistic();
 +                }
++                rescheduleAutoHide();
++                break;
++            case BTN_WAVEFORM:
++                cycleRefreshWaveform();
 +                rescheduleAutoHide();
 +                break;
 +            case BTN_WIFI:
@@ -71394,6 +71579,10 @@ index 00000000..1ed1b84c
 +                launchComponent(mContext.getPackageName(),
 +                        "com.android.systemui.ridi.ReaderQuickPanelActivity");
 +                break;
++            case BTN_WAVEFORM:
++                dismissImmediate();
++                showRefreshWaveformDialog();
++                break;
 +            case BTN_WIFI:
 +                dismissImmediate();
 +                launchIntent(new Intent(Settings.ACTION_WIFI_SETTINGS));
@@ -71421,12 +71610,12 @@ index 00000000..1ed1b84c
 +        }
 +    }
 +
-+    private void sendSettingsQuickAction(String action, int cpuProfile) {
++    private void sendSettingsQuickAction(String action, String extraKey, int extraVal) {
 +        final Intent intent = new Intent(action);
 +        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
 +        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
-+        if (cpuProfile >= 0) {
-+            intent.putExtra(EXTRA_CPU_PROFILE, cpuProfile);
++        if (extraKey != null && extraVal >= 0) {
++            intent.putExtra(extraKey, extraVal);
 +        }
 +        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
 +    }
@@ -71452,11 +71641,65 @@ index 00000000..1ed1b84c
 +        setCpuProfile((cur + 1) % 3, true);
 +    }
 +
++    private static int refreshWaveformIndex(int waveform) {
++        for (int i = 0; i < REFRESH_WAVEFORM_VALUES.length; i++) {
++            if (REFRESH_WAVEFORM_VALUES[i] == waveform) {
++                return i;
++            }
++        }
++        return -1;
++    }
++
++    private void cycleRefreshWaveform() {
++        final int cur = mBarView != null ? mBarView.refreshWaveform : 2;
++        final int idx = refreshWaveformIndex(cur);
++        final int nextIdx = (idx < 0) ? 0 : (idx + 1) % REFRESH_WAVEFORM_VALUES.length;
++        setRefreshWaveform(REFRESH_WAVEFORM_VALUES[nextIdx], true);
++    }
++
++    private void setRefreshWaveform(int waveform, boolean showToast) {
++        int idx = refreshWaveformIndex(waveform);
++        if (idx < 0) {
++            idx = 0;
++            waveform = REFRESH_WAVEFORM_VALUES[0];
++        }
++        sendSettingsQuickAction(ACTION_SET_REFRESH_WAVEFORM, EXTRA_REFRESH_WAVEFORM, waveform);
++        if (mBarView != null) {
++            mBarView.updateControlStates(mBarView.frontlightLevel, waveform, mBarView.cpuProfile);
++        }
++        if (showToast) {
++            Toast.makeText(mContext, "새로고침 방식: " + REFRESH_WAVEFORM_LABELS[idx],
++                    Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private void showRefreshWaveformDialog() {
++        int wf = Settings.System.getIntForUser(
++                mContext.getContentResolver(),
++                SETTING_REFRESH_WAVEFORM, -1, UserHandle.USER_CURRENT);
++        if (refreshWaveformIndex(wf) < 0) {
++            wf = SystemProperties.getInt(PROP_REFRESH_WAVEFORM, 2);
++        }
++        final int checked = Math.max(0, refreshWaveformIndex(wf));
++        final AlertDialog dialog = new AlertDialog.Builder(
++                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
++                .setTitle("새로고침 방식 선택")
++                .setSingleChoiceItems(REFRESH_WAVEFORM_LABELS, checked, (d, which) -> {
++                    setRefreshWaveform(REFRESH_WAVEFORM_VALUES[which], true);
++                    d.dismiss();
++                })
++                .setNeutralButton("상세 설정", (d, which) ->
++                        launchComponent(SETTINGS_PACKAGE, REFRESH_DIALOG_ACTIVITY))
++                .setNegativeButton(android.R.string.cancel, null)
++                .create();
++        presentEinkDialog(dialog);
++    }
++
 +    private void setCpuProfile(int mode, boolean showToast) {
 +        final int target = clamp(mode, 0, 2);
-+        sendSettingsQuickAction(ACTION_SET_CPU_PROFILE, target);
++        sendSettingsQuickAction(ACTION_SET_CPU_PROFILE, EXTRA_CPU_PROFILE, target);
 +        if (mBarView != null) {
-+            mBarView.updateFrontlightAndCpu(mBarView.frontlightLevel, target);
++            mBarView.updateControlStates(mBarView.frontlightLevel, mBarView.refreshWaveform, target);
 +        }
 +        if (showToast) {
 +            Toast.makeText(mContext, "CPU 모드: " + CPU_PROFILE_SHORT[target],
@@ -71724,6 +71967,7 @@ index 00000000..1ed1b84c
 +        private final Rect[] buttonRects = new Rect[BTN_COUNT];
 +
 +        private int frontlightLevel = 0;
++        private int refreshWaveform = 2;
 +        private int cpuProfile = 1;
 +        private boolean wifiEnabled = false;
 +        private String ramText = "정리";
@@ -71756,9 +72000,11 @@ index 00000000..1ed1b84c
 +            metaPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
 +        }
 +
-+        void updateFrontlightAndCpu(int frontlight, int cpu) {
-+            if (frontlightLevel != frontlight || cpuProfile != cpu) {
++        void updateControlStates(int frontlight, int waveform, int cpu) {
++            final int validWf = refreshWaveformIndex(waveform) >= 0 ? waveform : 2;
++            if (frontlightLevel != frontlight || refreshWaveform != validWf || cpuProfile != cpu) {
 +                frontlightLevel = frontlight;
++                refreshWaveform = validWf;
 +                cpuProfile = cpu;
 +                invalidate();
 +            }
@@ -71825,6 +72071,7 @@ index 00000000..1ed1b84c
 +            canvas.drawRect(0, 0, w, h, fillPaint);
 +
 +            drawFrontlightIcon(canvas, buttonRects[BTN_FRONTLIGHT]);
++            drawRefreshWaveformButton(canvas, buttonRects[BTN_WAVEFORM]);
 +            drawWifiIcon(canvas, buttonRects[BTN_WIFI]);
 +            drawCpuProfileButton(canvas, buttonRects[BTN_CPU]);
 +            drawRamCleanButton(canvas, buttonRects[BTN_RAM]);
@@ -71867,6 +72114,34 @@ index 00000000..1ed1b84c
 +            }
 +            metaPaint.setColor(on ? Color.BLACK : 0xFF666666);
 +            canvas.drawText(on ? "조명" : "꺼짐", cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawRefreshWaveformButton(Canvas canvas, Rect r) {
++            final float cx = r.exactCenterX();
++            final float cy = r.exactCenterY() - 5f * density;
++            final float hw = 15f * density;
++            final float hh = 9f * density;
++            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
++            final int idx = Math.max(0, refreshWaveformIndex(refreshWaveform));
++            final boolean regal = (refreshWaveform == 4 || refreshWaveform == 5);
++
++            if (regal) {
++                fillPaint.setStyle(Paint.Style.FILL);
++                fillPaint.setColor(Color.BLACK);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, fillPaint);
++                metaPaint.setColor(Color.WHITE);
++            } else {
++                strokePaint.setStyle(Paint.Style.STROKE);
++                strokePaint.setColor(Color.BLACK);
++                strokePaint.setStrokeWidth(1.6f * density);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
++                metaPaint.setColor(Color.BLACK);
++            }
++            final Paint.FontMetrics fm = metaPaint.getFontMetrics();
++            canvas.drawText("EPD", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
++
++            metaPaint.setColor(Color.BLACK);
++            canvas.drawText(REFRESH_WAVEFORM_SHORT[idx], cx, r.bottom - 5f * density, metaPaint);
 +        }
 +
 +        private void drawWifiIcon(Canvas canvas, Rect r) {
@@ -72185,7 +72460,7 @@ index b587a16..fb89307 100644
  
  EGL_ENTRY(EGLuint64NV, eglGetSystemTimeFrequencyNV, void)
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..86fbd4c 100644
+index d574348..90242da 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -46,6 +46,7 @@
@@ -72239,7 +72514,7 @@ index d574348..86fbd4c 100644
  
          <receiver android:name=".ridi.RidiFrontlightBootReceiver"
                  android:exported="true">
-@@ -169,6 +193,16 @@
+@@ -169,6 +193,17 @@
              </intent-filter>
          </receiver>
  
@@ -72250,6 +72525,7 @@ index d574348..86fbd4c 100644
 +                <action android:name="com.android.settings.ridi.ACTION_FULL_REFRESH" />
 +                <action android:name="com.android.settings.ridi.ACTION_SLEEP_NOW" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_CPU_PROFILE" />
++                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM" />
 +            </intent-filter>
 +        </receiver>
 +
@@ -78777,10 +79053,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..d653d2d
+index 0000000..4f80e9a
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,117 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -78812,10 +79088,16 @@ index 0000000..d653d2d
 +    public static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
 +    public static final String EXTRA_CPU_PROFILE = "profile";
++    public static final String ACTION_SET_REFRESH_WAVEFORM =
++            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
++    public static final String EXTRA_REFRESH_WAVEFORM = "waveform";
 +
 +    private static final String SETTING_LAST_ON = "ridi_frontlight_last_on";
 +    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
 +    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
++    private static final String PROP_REFRESH_WAVEFORM = "sys.ridi.epd.refresh_waveform";
++    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
++    private static final int[] REFRESH_WAVEFORM_ORDER = {2, 4, 5, 3};
 +
 +    @Override
 +    public void onReceive(Context context, Intent intent) {
@@ -78865,6 +79147,30 @@ index 0000000..d653d2d
 +            } catch (RuntimeException ignored) {
 +            }
 +            Settings.System.putInt(cr, SETTING_CPU_PROFILE, next);
++        } else if (ACTION_SET_REFRESH_WAVEFORM.equals(action)) {
++            final int requested = intent.getIntExtra(EXTRA_REFRESH_WAVEFORM, -1);
++            int next = -1;
++            for (int v : REFRESH_WAVEFORM_ORDER) {
++                if (v == requested) {
++                    next = v;
++                    break;
++                }
++            }
++            if (next < 0) {
++                final int cur = Settings.System.getInt(cr, SETTING_REFRESH_WAVEFORM, 2);
++                next = REFRESH_WAVEFORM_ORDER[0];
++                for (int i = 0; i < REFRESH_WAVEFORM_ORDER.length; i++) {
++                    if (REFRESH_WAVEFORM_ORDER[i] == cur) {
++                        next = REFRESH_WAVEFORM_ORDER[(i + 1) % REFRESH_WAVEFORM_ORDER.length];
++                        break;
++                    }
++                }
++            }
++            Settings.System.putInt(cr, SETTING_REFRESH_WAVEFORM, next);
++            try {
++                SystemProperties.set(PROP_REFRESH_WAVEFORM, Integer.toString(next));
++            } catch (RuntimeException ignored) {
++            }
 +        }
 +    }
 +}
