@@ -65539,10 +65539,10 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..7ba4270
+index 0000000..a3ab575
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
-@@ -0,0 +1,3705 @@
+@@ -0,0 +1,3752 @@
 +package com.ridi.litelauncher;
 +
 +import android.Manifest;
@@ -68541,6 +68541,33 @@ index 0000000..7ba4270
 +    }
 +
 +    private void showLauncherSettings() {
++        String[] topItems = {
++                "화면 · 레이아웃 (" + LAYOUT_STYLE_LABELS[homeView.layoutStyle] + ")",
++                "상단바 · 하단 독 · 제스처 (" + topBarVisibleCount() + "/7 · "
++                        + (homeView.showDock ? "독 켜짐" : "독 꺼짐") + ")",
++                "앱 목록 관리 (정렬 · 숨긴 앱 " + homeView.hiddenApps.size() + "개)",
++                "설정 백업 · 복원",
++                "기기 설정 열기"
++        };
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("초경량 런처 설정")
++                .setItems(topItems, (d, which) -> {
++                    switch (which) {
++                        case 0: showLayoutAppearanceMenu(); break;
++                        case 1: showBarsAndGestureMenu(); break;
++                        case 2: showAppManagementMenu(); break;
++                        case 3: showBackupMenu(); break;
++                        case 4: openDeviceSettings(); break;
++                    }
++                })
++                .setNegativeButton(android.R.string.cancel, null));
++    }
++
++    private int topBarVisibleCount() {
++        return Integer.bitCount(homeView.topBarMask & TOP_BAR_DEFAULT_MASK);
++    }
++
++    private void showLayoutAppearanceMenu() {
 +        ArrayList<String> labels = new ArrayList<>();
 +        ArrayList<Runnable> actions = new ArrayList<>();
 +
@@ -68571,6 +68598,20 @@ index 0000000..7ba4270
 +            homeView.invalidate();
 +        });
 +
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("화면 · 레이아웃")
++                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
++                .setNeutralButton("\u2190 뒤로", (d, w) -> showLauncherSettings())
++                .setNegativeButton(android.R.string.cancel, null));
++    }
++
++    private void showBarsAndGestureMenu() {
++        ArrayList<String> labels = new ArrayList<>();
++        ArrayList<Runnable> actions = new ArrayList<>();
++
++        labels.add("상단바 버튼 표시 (" + topBarVisibleCount() + "/7개)");
++        actions.add(this::pickTopBarButtons);
++
 +        labels.add("하단 고정 독: " + (homeView.showDock ? "켜짐" : "꺼짐"));
 +        actions.add(() -> {
 +            getPrefs().edit().putBoolean(PREF_SHOW_DOCK, !homeView.showDock).apply();
@@ -68587,14 +68628,19 @@ index 0000000..7ba4270
 +            });
 +        }
 +
-+        labels.add("상단바 버튼 표시 설정");
-+        actions.add(this::pickTopBarButtons);
-+
 +        labels.add("빈 화면 더블탭 (" + DOUBLE_TAP_LABELS[homeView.doubleTapAction] + ")");
 +        actions.add(this::pickDoubleTapAction);
 +
-+        labels.add("설정 백업 / 복원");
-+        actions.add(this::showBackupMenu);
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("상단바 · 하단 독 · 제스처")
++                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
++                .setNeutralButton("\u2190 뒤로", (d, w) -> showLauncherSettings())
++                .setNegativeButton(android.R.string.cancel, null));
++    }
++
++    private void showAppManagementMenu() {
++        ArrayList<String> labels = new ArrayList<>();
++        ArrayList<Runnable> actions = new ArrayList<>();
 +
 +        labels.add("앱 순서 가나다순 정렬");
 +        actions.add(() -> {
@@ -68605,14 +68651,15 @@ index 0000000..7ba4270
 +        if (!homeView.hiddenApps.isEmpty()) {
 +            labels.add("숨긴 앱 다시 표시 (" + homeView.hiddenApps.size() + "개)");
 +            actions.add(this::pickUnhideApp);
++        } else {
++            labels.add("숨긴 앱 다시 표시 (없음)");
++            actions.add(() -> Toast.makeText(this, "숨긴 앱이 없습니다.", Toast.LENGTH_SHORT).show());
 +        }
 +
-+        labels.add("기기 설정 열기");
-+        actions.add(this::openDeviceSettings);
-+
 +        showEinkDialog(new AlertDialog.Builder(this)
-+                .setTitle("초경량 런처 설정")
++                .setTitle("앱 목록 관리")
 +                .setItems(labels.toArray(new String[0]), (d, which) -> actions.get(which).run())
++                .setNeutralButton("\u2190 뒤로", (d, w) -> showLauncherSettings())
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -75120,10 +75167,10 @@ index 91809a1..3c791fd 100644
              rowView.setOnClickListener(row.action == null ? null : v -> row.action.run());
              // setOnClickListener(null) also sets clickable; apply the row policy last.
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..dfd9968 100644
+index 6d48c45..c2a2202 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -6,40 +6,144 @@
+@@ -6,40 +6,146 @@
  package com.android.settings.ridi;
  
  import android.app.Activity;
@@ -75183,6 +75230,7 @@ index 6d48c45..dfd9968 100644
 +import java.util.HashMap;
 +import java.util.HashSet;
 +import java.util.List;
++import java.util.Locale;
 +import java.util.Map;
 +import java.util.Set;
 +import java.util.concurrent.CountDownLatch;
@@ -75227,6 +75275,7 @@ index 6d48c45..dfd9968 100644
 +    private static final int SUB_APP_OPTIMIZE = 2;
 +    private static final int SUB_NAV_ORDER = 3;
 +    private static final int SUB_DEVICE_RESET = 4;
++    private static final int SUB_REFRESH = 5;
 +
 +    private static final String PREFS_APP_OPT = "ridi_app_dexopt_modes";
 +    private static final String[] CORE_UI_PACKAGES = {
@@ -75268,7 +75317,7 @@ index 6d48c45..dfd9968 100644
  
      @Override
      protected void onCreate(Bundle savedInstanceState) {
-@@ -48,6 +152,11 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -48,6 +154,11 @@ public class RidiReaderSettingsActivity extends Activity {
          setContentView(R.layout.ridi_reader_settings);
          initBatteryPercentDefault();
          mList = findViewById(R.id.settings_list);
@@ -75280,7 +75329,7 @@ index 6d48c45..dfd9968 100644
          mTabs = new TextView[] {
                  findViewById(R.id.tab_display),
                  findViewById(R.id.tab_network),
-@@ -61,24 +170,156 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -61,24 +172,166 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -75365,22 +75414,32 @@ index 6d48c45..dfd9968 100644
          overridePendingTransition(0, 0);
          if (mHasResumed && mAdapter != null) {
 -            mAdapter.replace(itemsForTab(mCurrentTab));
-+            if (mSubPage == SUB_BUTTONS) {
-+                mAdapter.replace(buttonSettingsItems());
-+            } else if (mSubPage == SUB_APP_OPTIMIZE) {
-+                mDexoptStatusCache.clear();
-+                mAdapter.replace(appOptimizeItems());
-+            } else if (mSubPage == SUB_NAV_ORDER) {
-+                mAdapter.replace(navOrderItems());
-+            } else if (mSubPage == SUB_DEVICE_RESET) {
-+                mAdapter.replace(deviceResetItems());
-+            } else {
-+                mAdapter.replace(itemsForTab(mCurrentTab));
-+            }
++            refreshCurrentView(false);
          }
          mHasResumed = true;
      }
  
++    private void refreshCurrentView(boolean resetScroll) {
++        if (mSubPage == SUB_BUTTONS) {
++            mAdapter.replace(buttonSettingsItems());
++        } else if (mSubPage == SUB_APP_OPTIMIZE) {
++            mDexoptStatusCache.clear();
++            mAdapter.replace(appOptimizeItems());
++        } else if (mSubPage == SUB_NAV_ORDER) {
++            mAdapter.replace(navOrderItems());
++        } else if (mSubPage == SUB_DEVICE_RESET) {
++            mAdapter.replace(deviceResetItems());
++        } else if (mSubPage == SUB_REFRESH) {
++            mAdapter.replace(refreshSettingsItems());
++        } else {
++            mAdapter.replace(itemsForTab(mCurrentTab));
++        }
++        if (resetScroll) {
++            mList.setSelection(0);
++        }
++        RidiEinkRefresh.invalidate(mList);
++    }
++
 +    @Override
 +    protected void onDestroy() {
 +        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -75438,7 +75497,7 @@ index 6d48c45..dfd9968 100644
          for (int i = 0; i < mTabs.length; i++) {
              mTabs[i].setBackgroundResource(i == tab
                      ? R.drawable.ridi_tab_selected : android.R.color.white);
-@@ -89,13 +330,17 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -89,24 +342,29 @@ public class RidiReaderSettingsActivity extends Activity {
          } else {
              mAdapter.replace(itemsForTab(tab));
          }
@@ -75460,7 +75519,11 @@ index 6d48c45..dfd9968 100644
      }
  
      private Item[] itemsForTab(int tab) {
-@@ -106,7 +351,7 @@ public class RidiReaderSettingsActivity extends Activity {
+         switch (tab) {
+             case TAB_NETWORK:
+                 return new Item[] {
++                        headerItem("무선 네트워크"),
+                         item(R.drawable.ridi_icon_wifi, "Wi-Fi",
                                  "무선 네트워크 연결",
                                  () -> startActivity(new Intent(this,
                                          RidiWifiSettingsActivity.class))),
@@ -75469,48 +75532,57 @@ index 6d48c45..dfd9968 100644
                                  "켜져 있었을 때만 화면을 켜면 다시 켜기",
                                  Settings.System.getInt(getContentResolver(),
                                          "ridi_wifi_off_during_sleep", 1) != 0, () -> {
-@@ -116,7 +361,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -116,7 +374,8 @@ public class RidiReaderSettingsActivity extends Activity {
                                              "ridi_wifi_off_during_sleep", enabled == 0 ? 1 : 0);
                                      showTab(TAB_NETWORK);
                                  }),
 -                        switchItem(R.drawable.ridi_icon_date, "24시간 형식",
++                        headerItem("날짜 · 시간"),
 +                        switchItem(R.drawable.ridi_icon_clock, "24시간 형식",
                                  timeFormatSummary(), is24HourFormat(),
                                  this::toggleTimeFormat),
                          item(R.drawable.ridi_icon_date, "날짜 및 시간",
-@@ -128,6 +373,9 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -125,9 +384,17 @@ public class RidiReaderSettingsActivity extends Activity {
+                 };
+             case TAB_APPS:
+                 return new Item[] {
++                        headerItem("앱 · 홈 화면"),
                          item(R.drawable.ridi_icon_applications, "설치된 앱",
                                  "앱 목록, 실행 및 삭제",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_APPS)),
 +                        item(R.drawable.ridi_icon_home, "기본 홈 앱 (런처)",
 +                                defaultHomeSummary(),
 +                                this::pickDefaultHome),
++                        item(R.drawable.ridi_icon_speed, "설치된 앱 속도 최적화",
++                                "앱별 speed / speed-profile 선택 및 최적화",
++                                () -> showAppOptimizeSettings(true)),
++                        headerItem("저장소 · 알림"),
                          item(R.drawable.ridi_icon_storage, "저장소",
                                  "내부 저장소와 SD 카드",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_STORAGE)),
-@@ -137,18 +385,40 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -137,54 +404,93 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_DEVICE:
                  return new Item[] {
++                        headerItem("입력 · 성능"),
 +                        item(R.drawable.ridi_icon_page_buttons, "물리 버튼 설정",
 +                                "우측 퀵 버튼 · 페이지 버튼 · 전원 버튼 동작",
 +                                this::showButtonSettings),
 +                        item(R.drawable.ridi_icon_speed, "CPU 성능 모드",
 +                                cpuProfileSummary(), this::pickCpuProfile),
-+                        item(R.drawable.ridi_icon_speed, "설치된 앱 속도 최적화",
-+                                "앱별 speed / speed-profile 선택 및 최적화",
-+                                () -> showAppOptimizeSettings(true)),
-+                        item(R.drawable.ridi_icon_clean_cache, "캐시 정리",
-+                                "모든 앱의 임시 캐시 삭제 (저장 공간 확보)",
-+                                this::confirmClearAllCaches),
 +                        item(R.drawable.ridi_icon_memory, "메모리 정리",
 +                                memoryCleanupSummary(),
 +                                this::confirmCleanMemory),
++                        item(R.drawable.ridi_icon_clean_cache, "캐시 정리",
++                                "모든 앱의 임시 캐시 삭제 (저장 공간 확보)",
++                                this::confirmClearAllCaches),
++                        headerItem("배터리 · 전원 관리"),
                          switchItem(R.drawable.ridi_icon_battery, "배터리 잔량 숫자",
                                  batteryPercentSummary(), isBatteryPercentEnabled(),
                                  this::toggleBatteryPercent),
 +                        item(R.drawable.ridi_icon_auto_power, "자동 전원 끄기",
 +                                autoPowerOffSummary(), this::pickAutoPowerOff),
++                        headerItem("시스템 정보 · 고급"),
                          item(R.drawable.ridi_icon_device_info, "기기 정보",
                                  "Android 버전과 기기 상태",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_DEVICE_INFO)),
@@ -75521,6 +75593,7 @@ index 6d48c45..dfd9968 100644
 +                        item(R.drawable.ridi_icon_factory_reset, "기기 초기화",
 +                                "설정 초기화 · 사용자 앱 및 내장 저장소 정리",
 +                                () -> showDeviceResetSettings(true)),
++                        headerItem("전원 제어"),
 +                        item(R.drawable.ridi_icon_restart, "재부팅",
                                  "Android를 안전하게 다시 시작",
 -                                this::confirmReboot)
@@ -75531,14 +75604,20 @@ index 6d48c45..dfd9968 100644
                  };
              case TAB_DISPLAY:
              default:
-@@ -160,6 +430,25 @@ public class RidiReaderSettingsActivity extends Activity {
-                         item(R.drawable.ridi_icon_sleep, "화면 꺼짐 시간",
-                                 screenTimeoutSummary(),
-                                 this::pickScreenTimeout),
+                 return new Item[] {
++                        headerItem("조명 · 화면"),
+                         item(R.drawable.ridi_icon_frontlight, "프론트라이트",
+                                 frontlightSummary(),
+                                 () -> startActivity(new Intent(this,
+                                         RidiFrontlightActivity.class))),
++                        switchItem(R.drawable.ridi_icon_edge_swipe, "가장자리 조명 조절",
++                                "좌측 모서리=밝기 · 우측 모서리=색온도 드래그",
++                                isEdgeSwipeEnabled(), this::toggleEdgeSwipe),
 +                        item(R.drawable.ridi_icon_rotation, "화면 방향 (회전)",
 +                                rotationSummary(), this::pickRotation),
 +                        item(R.drawable.ridi_icon_display_size, "화면 UI 크기 (DPI)",
 +                                densitySummary(), this::pickDensity),
++                        headerItem("글꼴 · 가독성"),
 +                        item(R.drawable.ridi_icon_font, "시스템 글꼴",
 +                                RidiFontManager.getActiveFontSummary(getContentResolver()),
 +                                () -> {
@@ -75551,45 +75630,52 @@ index 6d48c45..dfd9968 100644
 +                                isHighTextContrastEnabled(), this::toggleHighTextContrast),
 +                        item(R.drawable.ridi_icon_contrast, "고대비 텍스트 굵기",
 +                                highContrastBoldnessSummary(), this::pickHighContrastBoldness),
-+                        switchItem(R.drawable.ridi_icon_edge_swipe, "가장자리 조명 조절",
-+                                "좌측 모서리=밝기 · 우측 모서리=색온도 드래그",
-+                                isEdgeSwipeEnabled(), this::toggleEdgeSwipe),
-                         switchItem(R.drawable.ridi_icon_navigation, "내비게이션 바 숨기기",
-                                 "끄면 일반 화면에서 표시 · 전체화면에서는 숨김",
-                                 !RidiBarSettings.isAlwaysVisible(getContentResolver()), () -> {
-@@ -167,9 +456,12 @@ public class RidiReaderSettingsActivity extends Activity {
-                                             !RidiBarSettings.isAlwaysVisible(getContentResolver()));
-                                     showTab(TAB_DISPLAY);
-                                 }),
--                        item(R.drawable.ridi_icon_navigation, "내비게이션 바 표시 시간",
-+                        item(R.drawable.ridi_icon_timer, "내비게이션 바 표시 시간",
-                                 navBarTimeoutSummary(), this::pickNavBarTimeout),
--                        switchItem(R.drawable.ridi_icon_sleep, "커버로 슬립 및 깨우기",
-+                        item(R.drawable.ridi_icon_nav_order, "내비게이션 바 아이콘 순서",
-+                                RidiBarSettings.formatNavBarOrderSummary(getContentResolver()),
++                        headerItem("E-Ink 새로고침 · 시스템 바"),
++                        item(R.drawable.ridi_icon_refresh, "E-Ink 새로고침 설정",
++                                refreshGroupSummary(),
++                                () -> showRefreshSettings(true)),
++                        item(R.drawable.ridi_icon_navigation, "내비게이션 바 설정",
++                                navBarGroupSummary(),
 +                                () -> showNavOrderSettings(true)),
++                        headerItem("슬립 · 화면 꺼짐"),
++                        item(R.drawable.ridi_icon_sleepscreen, "슬립 화면",
++                                screensaverSummary(),
++                                () -> startActivity(new Intent(this,
++                                        RidiScreensaverSettingsActivity.class))),
+                         item(R.drawable.ridi_icon_sleep, "화면 꺼짐 시간",
+                                 screenTimeoutSummary(),
+                                 this::pickScreenTimeout),
+-                        switchItem(R.drawable.ridi_icon_navigation, "내비게이션 바 숨기기",
+-                                "끄면 일반 화면에서 표시 · 전체화면에서는 숨김",
+-                                !RidiBarSettings.isAlwaysVisible(getContentResolver()), () -> {
+-                                    RidiBarSettings.setAlwaysVisible(getContentResolver(),
+-                                            !RidiBarSettings.isAlwaysVisible(getContentResolver()));
+-                                    showTab(TAB_DISPLAY);
+-                                }),
+-                        item(R.drawable.ridi_icon_navigation, "내비게이션 바 표시 시간",
+-                                navBarTimeoutSummary(), this::pickNavBarTimeout),
+-                        switchItem(R.drawable.ridi_icon_sleep, "커버로 슬립 및 깨우기",
 +                        switchItem(R.drawable.ridi_icon_cover, "커버로 슬립 및 깨우기",
                                  "커버를 닫으면 슬립 · 열면 화면 켜기",
                                  SystemProperties.getBoolean(COVER_SLEEP_PROPERTY, true), () -> {
                                      SystemProperties.set(COVER_SLEEP_PROPERTY,
-@@ -181,10 +473,12 @@ public class RidiReaderSettingsActivity extends Activity {
-                                 screensaverSummary(),
-                                 () -> startActivity(new Intent(this,
-                                         RidiScreensaverSettingsActivity.class))),
+                                             SystemProperties.getBoolean(COVER_SLEEP_PROPERTY, true)
+                                                     ? "false" : "true");
+                                     showTab(TAB_DISPLAY);
+-                                }),
+-                        item(R.drawable.ridi_icon_sleepscreen, "슬립 화면",
+-                                screensaverSummary(),
+-                                () -> startActivity(new Intent(this,
+-                                        RidiScreensaverSettingsActivity.class))),
 -                        switchItem(R.drawable.ridi_icon_page_buttons,
 -                                "페이지 버튼 동시 누름으로 새로고침",
 -                                "상·하 버튼을 함께 누르면 화면 전체 갱신",
 -                                isPageKeyRefreshEnabled(), this::togglePageKeyRefresh)
-+                        item(R.drawable.ridi_icon_refresh, "자동 전체 새로고침",
-+                                autoRefreshSummary(), this::pickAutoRefresh),
-+                        item(R.drawable.ridi_icon_waveform, "새로고침 방식",
-+                                refreshWaveformSummary(), this::pickRefreshWaveform),
-+                        item(R.drawable.ridi_icon_timer, "새로고침 타이밍",
-+                                autoRefreshDelaySummary(), this::pickAutoRefreshDelay)
++                                })
                  };
          }
      }
-@@ -283,7 +577,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -283,7 +589,7 @@ public class RidiReaderSettingsActivity extends Activity {
                  checked = i;
              }
          }
@@ -75598,7 +75684,7 @@ index 6d48c45..dfd9968 100644
                  .setTitle("슬립 모드 타이머")
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      Settings.System.putInt(getContentResolver(),
-@@ -292,8 +586,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -292,8 +598,7 @@ public class RidiReaderSettingsActivity extends Activity {
                      dialog.dismiss();
                      showTab(TAB_DISPLAY);
                  })
@@ -75608,7 +75694,7 @@ index 6d48c45..dfd9968 100644
      }
  
      private void pickNavBarTimeout() {
-@@ -310,15 +603,14 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -310,15 +615,14 @@ public class RidiReaderSettingsActivity extends Activity {
                  break;
              }
          }
@@ -75618,7 +75704,8 @@ index 6d48c45..dfd9968 100644
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      RidiBarSettings.setTimeoutSeconds(getContentResolver(), choices[which]);
                      dialog.dismiss();
-                     showTab(TAB_DISPLAY);
+-                    showTab(TAB_DISPLAY);
++                    refreshCurrentView(false);
                  })
 -                .setNegativeButton(android.R.string.cancel, null)
 -                .show();
@@ -75626,7 +75713,7 @@ index 6d48c45..dfd9968 100644
      }
  
      /**
-@@ -375,8 +667,1023 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,8 +679,1023 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -75666,7 +75753,7 @@ index 6d48c45..dfd9968 100644
 +                            KEY_AUTO_REFRESH_COUNT,
 +                            AUTO_REFRESH_COUNTS[which]);
 +                    dialog.dismiss();
-+                    showTab(TAB_DISPLAY);
++                    refreshCurrentView(false);
 +                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
@@ -75711,7 +75798,7 @@ index 6d48c45..dfd9968 100644
 +                    SystemProperties.set("sys.ridi.epd.refresh_waveform",
 +                            Integer.toString(selectedWaveform));
 +                    dialog.dismiss();
-+                    showTab(TAB_DISPLAY);
++                    refreshCurrentView(false);
 +                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
@@ -75755,7 +75842,7 @@ index 6d48c45..dfd9968 100644
 +                    Settings.System.putInt(getContentResolver(),
 +                            KEY_AUTO_REFRESH_DELAY, selectedDelay);
 +                    dialog.dismiss();
-+                    showTab(TAB_DISPLAY);
++                    refreshCurrentView(false);
 +                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
@@ -76116,8 +76203,8 @@ index 6d48c45..dfd9968 100644
 +
 +    private void refreshAppOptimizeSettings(boolean resetScroll, boolean refreshDiskStatus) {
 +        mSubPage = SUB_APP_OPTIMIZE;
-+        mSubReturnTab = TAB_DEVICE;
-+        mCurrentTab = TAB_DEVICE;
++        mSubReturnTab = TAB_APPS;
++        mCurrentTab = TAB_APPS;
 +        mMainHeader.setVisibility(View.GONE);
 +        mTabsContainer.setVisibility(View.GONE);
 +        mSubBack.setText("설치된 앱 속도 최적화");
@@ -76651,7 +76738,7 @@ index 6d48c45..dfd9968 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1692,636 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1704,700 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -77032,13 +77119,67 @@ index 6d48c45..dfd9968 100644
 +                }));
 +    }
 +
++    private String refreshGroupSummary() {
++        final String waveShort;
++        switch (getRefreshWaveform()) {
++            case 4: waveShort = "Regal"; break;
++            case 5: waveShort = "Regal+"; break;
++            case 3: waveShort = "GL16"; break;
++            case 2:
++            default: waveShort = "GC16"; break;
++        }
++        final int count = getAutoRefreshCount();
++        if (count <= 0) {
++            return waveShort + " · 자동 전체 새로고침 꺼짐";
++        }
++        return waveShort + " · " + count + "회마다 · "
++                + String.format(Locale.US, "%.1f초", getAutoRefreshDelay() / 1000f);
++    }
++
++    private String navBarGroupSummary() {
++        final ContentResolver resolver = getContentResolver();
++        final boolean alwaysVisible = RidiBarSettings.isAlwaysVisible(resolver);
++        final String modeText = alwaysVisible
++                ? "항상 표시"
++                : ("자동 숨김(" + RidiBarSettings.getTimeoutSeconds(resolver) + "초)");
++        return modeText + " · " + RidiBarSettings.formatNavBarOrderSummary(resolver);
++    }
++
++    private void showRefreshSettings(boolean resetScroll) {
++        mSubPage = SUB_REFRESH;
++        mSubReturnTab = TAB_DISPLAY;
++        mCurrentTab = TAB_DISPLAY;
++        mMainHeader.setVisibility(View.GONE);
++        mTabsContainer.setVisibility(View.GONE);
++        mSubBack.setText("E-Ink 새로고침 설정");
++        mSubBack.setVisibility(View.VISIBLE);
++        mSubDivider.setVisibility(View.VISIBLE);
++        mAdapter.replace(refreshSettingsItems());
++        if (resetScroll) {
++            mList.setSelection(0);
++        }
++        RidiEinkRefresh.invalidate(getWindow().getDecorView());
++    }
++
++    private Item[] refreshSettingsItems() {
++        return new Item[] {
++                headerItem("E-Ink 새로고침 옵션"),
++                item(R.drawable.ridi_icon_waveform, "새로고침 방식",
++                        refreshWaveformSummary(), this::pickRefreshWaveform),
++                item(R.drawable.ridi_icon_refresh, "자동 전체 새로고침",
++                        autoRefreshSummary(), this::pickAutoRefresh),
++                item(R.drawable.ridi_icon_timer, "새로고침 타이밍",
++                        autoRefreshDelaySummary(), this::pickAutoRefreshDelay)
++        };
++    }
++
 +    private void showNavOrderSettings(boolean resetScroll) {
 +        mSubPage = SUB_NAV_ORDER;
 +        mSubReturnTab = TAB_DISPLAY;
 +        mCurrentTab = TAB_DISPLAY;
 +        mMainHeader.setVisibility(View.GONE);
 +        mTabsContainer.setVisibility(View.GONE);
-+        mSubBack.setText("내비게이션 바 아이콘 순서");
++        mSubBack.setText("내비게이션 바 설정");
 +        mSubBack.setVisibility(View.VISIBLE);
 +        mSubDivider.setVisibility(View.VISIBLE);
 +        mAdapter.replace(navOrderItems());
@@ -77052,7 +77193,17 @@ index 6d48c45..dfd9968 100644
 +        final ContentResolver resolver = getContentResolver();
 +        final List<String> order = RidiBarSettings.getNavBarOrder(resolver);
 +        final List<Item> items = new ArrayList<>();
-+        items.add(headerItem("현재 순서 (왼쪽 → 오른쪽)"));
++        items.add(headerItem("표시 방식"));
++        items.add(switchItem(R.drawable.ridi_icon_navigation, "내비게이션 바 숨기기",
++                "끄면 일반 화면에서 표시 · 전체화면에서는 숨김",
++                !RidiBarSettings.isAlwaysVisible(resolver), () -> {
++                    RidiBarSettings.setAlwaysVisible(resolver,
++                            !RidiBarSettings.isAlwaysVisible(resolver));
++                    showNavOrderSettings(false);
++                }));
++        items.add(item(R.drawable.ridi_icon_timer, "내비게이션 바 표시 시간",
++                navBarTimeoutSummary(), this::pickNavBarTimeout));
++        items.add(headerItem("아이콘 순서 (왼쪽 → 오른쪽)"));
 +        for (int i = 0; i < order.size(); i++) {
 +            final int index = i;
 +            final String token = order.get(i);
@@ -77128,7 +77279,8 @@ index 6d48c45..dfd9968 100644
 +                        RidiBarSettings.setNavBarOrder(getContentResolver(), updated);
 +                        showNavOrderSettings(false);
 +                    }
-+                })
+                 })
+-                .show();
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -77262,8 +77414,7 @@ index 6d48c45..dfd9968 100644
 +                            which != 0 ? 1 : 0);
 +                    dialog.dismiss();
 +                    showButtonSettings();
-                 })
--                .show();
++                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -77289,7 +77440,7 @@ index 6d48c45..dfd9968 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2329,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2405,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -77302,7 +77453,7 @@ index 6d48c45..dfd9968 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2357,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2433,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
