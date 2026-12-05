@@ -65452,10 +65452,10 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..795da5f
+index 0000000..f0cea1f
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
-@@ -0,0 +1,2827 @@
+@@ -0,0 +1,2960 @@
 +package com.ridi.litelauncher;
 +
 +import android.app.Activity;
@@ -65559,7 +65559,18 @@ index 0000000..795da5f
 +            "com.android.settings.ridi.ACTION_FULL_REFRESH";
 +    private static final String ACTION_SLEEP_NOW =
 +            "com.android.settings.ridi.ACTION_SLEEP_NOW";
++    private static final String ACTION_SET_CPU_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
++    private static final String EXTRA_CPU_PROFILE = "profile";
 +    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
++    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
++
++    private static final String[] CPU_PROFILE_SHORT = {"절전", "균형", "고성능"};
++    private static final String[] CPU_PROFILE_LABELS = {
++            "절전 (배터리 우선 · 396~996MHz)",
++            "균형 (기본 · 빠른 반응 + 대기 절전)",
++            "고성능 (PDF·웹용 · 최소 792MHz)"
++    };
 +
 +    private static final String PREF_LAYOUT_STYLE = "layout_style";
 +    private static final String PREF_GRID_COLS = "grid_cols";
@@ -65625,12 +65636,22 @@ index 0000000..795da5f
 +    private boolean destroyed;
 +    private boolean statusReceiverRegistered;
 +    private boolean frontlightObserverRegistered;
++    private boolean cpuProfileObserverRegistered;
 +
 +    private final ContentObserver frontlightObserver = new ContentObserver(mainHandler) {
 +        @Override
 +        public void onChange(boolean selfChange) {
 +            if (homeView != null) {
 +                homeView.syncFrontlightState(true);
++            }
++        }
++    };
++
++    private final ContentObserver cpuProfileObserver = new ContentObserver(mainHandler) {
++        @Override
++        public void onChange(boolean selfChange) {
++            if (homeView != null) {
++                homeView.syncCpuProfileState(true);
 +            }
 +        }
 +    };
@@ -65754,6 +65775,16 @@ index 0000000..795da5f
 +            }
 +        }
 +        homeView.syncFrontlightState(false);
++        if (!cpuProfileObserverRegistered) {
++            try {
++                getContentResolver().registerContentObserver(
++                        Settings.System.getUriFor(SETTING_CPU_PROFILE),
++                        false, cpuProfileObserver);
++                cpuProfileObserverRegistered = true;
++            } catch (SecurityException | IllegalArgumentException ignored) {
++            }
++        }
++        homeView.syncCpuProfileState(false);
 +        homeView.syncSystemStatus(false);
 +    }
 +
@@ -65770,6 +65801,7 @@ index 0000000..795da5f
 +            homeView.syncWifiState(false);
 +            homeView.syncClock(true);
 +            homeView.syncFrontlightState(false);
++            homeView.syncCpuProfileState(false);
 +            homeView.syncSystemStatus(false);
 +            homeView.loadCurrentPageIconsIfNeeded();
 +        }
@@ -65791,6 +65823,10 @@ index 0000000..795da5f
 +        if (frontlightObserverRegistered) {
 +            getContentResolver().unregisterContentObserver(frontlightObserver);
 +            frontlightObserverRegistered = false;
++        }
++        if (cpuProfileObserverRegistered) {
++            getContentResolver().unregisterContentObserver(cpuProfileObserver);
++            cpuProfileObserverRegistered = false;
 +        }
 +        if (reloadPending) {
 +            mainHandler.removeCallbacks(reloadAppsRunnable);
@@ -65923,6 +65959,7 @@ index 0000000..795da5f
 +        private final Rect footerRect = new Rect();
 +        private final Rect lightBtnRect = new Rect();
 +        private final Rect wifiBtnRect = new Rect();
++        private final Rect cpuBtnRect = new Rect();
 +        private final Rect cleanBtnRect = new Rect();
 +        private final Rect batteryRect = new Rect();
 +        private final Rect settingsBtnRect = new Rect();
@@ -65964,6 +66001,7 @@ index 0000000..795da5f
 +        private String longDateText = "";
 +        private String systemStatusText = "";
 +        private int frontlightLevel = 0;
++        private int cpuProfile = 1;
 +        private int batteryLevel = -1;
 +        private boolean batteryCharging;
 +        private boolean wifiEnabled;
@@ -65990,6 +66028,7 @@ index 0000000..795da5f
 +        private static final int TARGET_SEARCH = 11;
 +        private static final int TARGET_SLEEP = 12;
 +        private static final int TARGET_DOCK = 13;
++        private static final int TARGET_CPU = 14;
 +
 +        LiteHomeView(Context context) {
 +            super(context);
@@ -66211,6 +66250,31 @@ index 0000000..795da5f
 +            }
 +        }
 +
++        void syncCpuProfileState(boolean redraw) {
++            int profile = 1;
++            try {
++                profile = clamp(Settings.System.getInt(
++                        getContentResolver(), SETTING_CPU_PROFILE, 1), 0, 2);
++            } catch (SecurityException ignored) {
++            }
++            if (profile != cpuProfile) {
++                cpuProfile = profile;
++                if (redraw && !headerRect.isEmpty()) {
++                    invalidate(headerRect);
++                }
++            }
++        }
++
++        void setCpuProfileLocal(int profile) {
++            int clamped = clamp(profile, 0, 2);
++            if (clamped != cpuProfile) {
++                cpuProfile = clamped;
++                if (!headerRect.isEmpty()) {
++                    invalidate(headerRect);
++                }
++            }
++        }
++
 +        void syncSystemStatus(boolean redraw) {
 +            if (destroyed || executor.isShutdown()) return;
 +            executor.execute(() -> {
@@ -66343,11 +66407,12 @@ index 0000000..795da5f
 +
 +            int stripH = Math.round(48f * density);
 +            int padR = Math.round(6f * density);
-+            int settingsW = Math.round(42f * density);
-+            int batteryW = Math.round(52f * density);
-+            int cleanW = Math.round(44f * density);
-+            int wifiW = Math.round(44f * density);
-+            int lightW = Math.round(44f * density);
++            int settingsW = Math.round(40f * density);
++            int batteryW = Math.round(50f * density);
++            int cleanW = Math.round(42f * density);
++            int cpuW = Math.round(44f * density);
++            int wifiW = Math.round(42f * density);
++            int lightW = Math.round(42f * density);
 +            int x = w - padR;
 +            int btnTop = 0;
 +            int btnBottom = (layoutStyle == LAYOUT_BIG_CLOCK) ? stripH : headerH;
@@ -66357,6 +66422,8 @@ index 0000000..795da5f
 +            x -= batteryW;
 +            cleanBtnRect.set(x - cleanW, btnTop, x, btnBottom);
 +            x -= cleanW;
++            cpuBtnRect.set(x - cpuW, btnTop, x, btnBottom);
++            x -= cpuW;
 +            wifiBtnRect.set(x - wifiW, btnTop, x, btnBottom);
 +            x -= wifiW;
 +            lightBtnRect.set(x - lightW, btnTop, x, btnBottom);
@@ -66896,12 +66963,14 @@ index 0000000..795da5f
 +
 +            drawFrontlightIcon(canvas, lightBtnRect);
 +            drawWifiIcon(canvas, wifiBtnRect);
++            drawCpuProfileButton(canvas, cpuBtnRect);
 +            drawRamCleanButton(canvas, cleanBtnRect);
 +            drawBatteryIndicator(canvas, batteryRect);
 +            drawSettingsGear(canvas, settingsBtnRect);
 +
 +            if (pressedTarget == TARGET_FRONTLIGHT) highlightRect(canvas, lightBtnRect);
 +            else if (pressedTarget == TARGET_WIFI) highlightRect(canvas, wifiBtnRect);
++            else if (pressedTarget == TARGET_CPU) highlightRect(canvas, cpuBtnRect);
 +            else if (pressedTarget == TARGET_CLEAN) highlightRect(canvas, cleanBtnRect);
 +            else if (pressedTarget == TARGET_BATTERY) highlightRect(canvas, batteryRect);
 +            else if (pressedTarget == TARGET_SETTINGS) highlightRect(canvas, settingsBtnRect);
@@ -66963,6 +67032,34 @@ index 0000000..795da5f
 +            }
 +            metaPaint.setColor(wifiEnabled ? Color.BLACK : 0xFF666666);
 +            canvas.drawText(wifiEnabled ? "Wi-Fi" : "끔", cx, r.bottom - 5f * density, metaPaint);
++        }
++
++        private void drawCpuProfileButton(Canvas canvas, Rect r) {
++            float cx = r.exactCenterX();
++            float cy = r.exactCenterY() - 3f * density;
++            float hw = 14f * density;
++            float hh = 9f * density;
++            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
++            int mode = clamp(cpuProfile, 0, 2);
++
++            if (mode == 2) {
++                fillPaint.setStyle(Paint.Style.FILL);
++                fillPaint.setColor(Color.BLACK);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, fillPaint);
++                metaPaint.setColor(Color.WHITE);
++            } else {
++                int strokeColor = (mode == 0) ? 0xFF777777 : Color.BLACK;
++                strokePaint.setStyle(Paint.Style.STROKE);
++                strokePaint.setColor(strokeColor);
++                strokePaint.setStrokeWidth((mode == 0 ? 1.4f : 1.6f) * density);
++                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
++                metaPaint.setColor(mode == 0 ? 0xFF666666 : Color.BLACK);
++            }
++            Paint.FontMetrics fm = metaPaint.getFontMetrics();
++            canvas.drawText("CPU", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
++
++            metaPaint.setColor(mode == 0 ? 0xFF666666 : Color.BLACK);
++            canvas.drawText(CPU_PROFILE_SHORT[mode], cx, r.bottom - 5f * density, metaPaint);
 +        }
 +
 +        private void drawRamCleanButton(Canvas canvas, Rect r) {
@@ -67393,6 +67490,8 @@ index 0000000..795da5f
 +                pressedTarget = TARGET_FRONTLIGHT;
 +            } else if (wifiBtnRect.contains(x, y)) {
 +                pressedTarget = TARGET_WIFI;
++            } else if (cpuBtnRect.contains(x, y)) {
++                pressedTarget = TARGET_CPU;
 +            } else if (cleanBtnRect.contains(x, y)) {
 +                pressedTarget = TARGET_CLEAN;
 +            } else if (batteryRect.contains(x, y)) {
@@ -67445,6 +67544,8 @@ index 0000000..795da5f
 +                    openFrontlightSettings();
 +                } else if (target == TARGET_WIFI) {
 +                    openDeviceWifiSettings();
++                } else if (target == TARGET_CPU) {
++                    pickCpuProfileDialog();
 +                } else if (target == TARGET_BATTERY) {
 +                    openBatteryUsageSettings();
 +                } else if (target == TARGET_SETTINGS) {
@@ -67488,6 +67589,9 @@ index 0000000..795da5f
 +                    break;
 +                case TARGET_WIFI:
 +                    toggleWifi();
++                    break;
++                case TARGET_CPU:
++                    cycleCpuProfile();
 +                    break;
 +                case TARGET_CLEAN:
 +                    cleanBackgroundMemory();
@@ -67578,6 +67682,35 @@ index 0000000..795da5f
 +                homeView.syncFrontlightState(true);
 +            }
 +        }, 150L);
++    }
++
++    private void cycleCpuProfile() {
++        setCpuProfile((homeView.cpuProfile + 1) % 3);
++    }
++
++    private void setCpuProfile(int next) {
++        int clamped = clamp(next, 0, 2);
++        Intent i = new Intent(ACTION_SET_CPU_PROFILE);
++        i.setClassName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER);
++        i.putExtra(EXTRA_CPU_PROFILE, clamped);
++        try {
++            sendBroadcast(i);
++        } catch (RuntimeException ignored) {
++        }
++        homeView.setCpuProfileLocal(clamped);
++        Toast.makeText(this, "CPU 모드: " + CPU_PROFILE_LABELS[clamped],
++                Toast.LENGTH_SHORT).show();
++    }
++
++    private void pickCpuProfileDialog() {
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("CPU 성능 모드")
++                .setSingleChoiceItems(CPU_PROFILE_LABELS, homeView.cpuProfile,
++                        (dialog, which) -> {
++                            dialog.dismiss();
++                            setCpuProfile(which);
++                        })
++                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
 +    private void openFrontlightSettings() {
@@ -70626,7 +70759,7 @@ index b587a16..fb89307 100644
  
  EGL_ENTRY(EGLuint64NV, eglGetSystemTimeFrequencyNV, void)
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..ef50fe1 100644
+index d574348..86fbd4c 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -46,6 +46,7 @@
@@ -70680,7 +70813,7 @@ index d574348..ef50fe1 100644
  
          <receiver android:name=".ridi.RidiFrontlightBootReceiver"
                  android:exported="true">
-@@ -169,6 +193,15 @@
+@@ -169,6 +193,16 @@
              </intent-filter>
          </receiver>
  
@@ -70690,6 +70823,7 @@ index d574348..ef50fe1 100644
 +                <action android:name="com.android.settings.ridi.ACTION_TOGGLE_FRONTLIGHT" />
 +                <action android:name="com.android.settings.ridi.ACTION_FULL_REFRESH" />
 +                <action android:name="com.android.settings.ridi.ACTION_SLEEP_NOW" />
++                <action android:name="com.android.settings.ridi.ACTION_SET_CPU_PROFILE" />
 +            </intent-filter>
 +        </receiver>
 +
@@ -72104,7 +72238,7 @@ index 91809a1..3c791fd 100644
              rowView.setOnClickListener(row.action == null ? null : v -> row.action.run());
              // setOnClickListener(null) also sets clickable; apply the row policy last.
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..888da2c 100644
+index 6d48c45..dfd9968 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -6,40 +6,144 @@
@@ -72610,7 +72744,7 @@ index 6d48c45..888da2c 100644
      }
  
      /**
-@@ -375,8 +667,1022 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,8 +667,1023 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -72843,6 +72977,7 @@ index 6d48c45..888da2c 100644
 +                        SystemProperties.set(CPU_PROFILE_PROPERTY, Integer.toString(which));
 +                    } catch (RuntimeException ignored) {
 +                    }
++                    Settings.System.putInt(getContentResolver(), "ridi_cpu_profile", which);
 +                    dialog.dismiss();
 +                    showTab(TAB_DEVICE);
 +                })
@@ -73634,7 +73769,7 @@ index 6d48c45..888da2c 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1691,635 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1692,636 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -73965,6 +74100,7 @@ index 6d48c45..888da2c 100644
 +
 +        try {
 +            SystemProperties.set(CPU_PROFILE_PROPERTY, "1");
++            Settings.System.putInt(cr, "ridi_cpu_profile", 1);
 +            SystemProperties.set(HIGH_CONTRAST_BOLDNESS_PROPERTY, "1");
 +            SystemProperties.set(COVER_SLEEP_PROPERTY, "true");
 +            SystemProperties.set("sys.ridi.epd.refresh_waveform",
@@ -74271,7 +74407,7 @@ index 6d48c45..888da2c 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2327,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2329,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -74284,7 +74420,7 @@ index 6d48c45..888da2c 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2355,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2357,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
@@ -76587,10 +76723,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..389acb4
+index 0000000..d653d2d
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,68 @@
+@@ -0,0 +1,87 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -76619,8 +76755,13 @@ index 0000000..389acb4
 +            "com.android.settings.ridi.ACTION_FULL_REFRESH";
 +    public static final String ACTION_SLEEP_NOW =
 +            "com.android.settings.ridi.ACTION_SLEEP_NOW";
++    public static final String ACTION_SET_CPU_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
++    public static final String EXTRA_CPU_PROFILE = "profile";
 +
 +    private static final String SETTING_LAST_ON = "ridi_frontlight_last_on";
++    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
++    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
 +
 +    @Override
 +    public void onReceive(Context context, Intent intent) {
@@ -76656,6 +76797,20 @@ index 0000000..389acb4
 +                } catch (Throwable ignored) {
 +                }
 +            }
++        } else if (ACTION_SET_CPU_PROFILE.equals(action)) {
++            final int requested = intent.getIntExtra(EXTRA_CPU_PROFILE, -1);
++            final int next;
++            if (requested < 0 || requested > 2) {
++                final int cur = Math.max(0, Math.min(2, SystemProperties.getInt(PROP_CPU_PROFILE, 1)));
++                next = (cur + 1) % 3;
++            } else {
++                next = requested;
++            }
++            try {
++                SystemProperties.set(PROP_CPU_PROFILE, Integer.toString(next));
++            } catch (RuntimeException ignored) {
++            }
++            Settings.System.putInt(cr, SETTING_CPU_PROFILE, next);
 +        }
 +    }
 +}
