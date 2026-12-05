@@ -205,7 +205,7 @@ index f84b9b8..502192c 100644
  # zram swap. The board has 1 GB of DDR and no GMS, and CONFIG_SWAP/CONFIG_ZRAM/
  # CONFIG_ZSMALLOC are already enabled in e70q10_defconfig, so no kernel change
 diff --git a/device/ridi/e70q10/init.E70Q10.rc b/device/ridi/e70q10/init.E70Q10.rc
-index a15cd8a..10ead2c 100644
+index a15cd8a..070c757 100644
 --- a/device/ridi/e70q10/init.E70Q10.rc
 +++ b/device/ridi/e70q10/init.E70Q10.rc
 @@ -29,13 +29,19 @@ on post-fs
@@ -229,7 +229,7 @@ index a15cd8a..10ead2c 100644
  
  on boot
      # i.MX6SoloLite has no 3D GPU. Match NXP's 6SL EVK policy and keep
-@@ -72,43 +78,90 @@ on boot
+@@ -72,43 +78,87 @@ on boot
      # They only exist once the governor is selected, hence the ordering below.
      write /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor interactive
  
@@ -284,7 +284,6 @@ index a15cd8a..10ead2c 100644
 +    write /proc/sys/kernel/sched_latency_ns 6000000
 +    write /proc/sys/kernel/sched_min_granularity_ns 1500000
 +    write /proc/sys/kernel/sched_wakeup_granularity_ns 2000000
-+    write /proc/sys/kernel/sched_autogroup_enabled 0
 +    write /proc/sys/kernel/sched_child_runs_first 1
 +    write /proc/sys/kernel/timer_migration 0
 +
@@ -310,7 +309,8 @@ index a15cd8a..10ead2c 100644
 +    write /proc/sys/vm/vfs_cache_pressure 80
      write /proc/sys/vm/page-cluster 0
 +    write /proc/sys/vm/stat_interval 10
-+    write /proc/sys/vm/extra_free_kbytes 12288
++    write /proc/sys/vm/min_free_kbytes 8192
++    write /proc/sys/vm/watermark_scale_factor 20
      write /proc/sys/vm/dirty_background_ratio 5
      write /proc/sys/vm/dirty_ratio 10
 +    write /proc/sys/vm/dirty_expire_centisecs 1000
@@ -321,13 +321,7 @@ index a15cd8a..10ead2c 100644
      # Network buffer and TCP tuning for reliable e-book downloads
      write /proc/sys/net/core/rmem_max 1048576
      write /proc/sys/net/core/wmem_max 1048576
-+    write /proc/sys/net/ipv4/tcp_sack 1
-+    write /proc/sys/net/ipv4/tcp_tw_reuse 1
-+    write /proc/sys/net/ipv4/tcp_fin_timeout 15
-+    write /proc/sys/net/ipv4/tcp_slow_start_after_idle 0
-+    write /proc/sys/net/ipv4/tcp_fastopen 3
-+    write /proc/sys/net/ipv4/tcp_no_metrics_save 1
- 
+-
 -on early-suspend
 -    # Lock CPU to lowest OPP (396MHz) on screen off to maximize standby battery
 -    write /sys/devices/system/cpu/cpufreq/scaling_max_freq 396000
@@ -335,12 +329,16 @@ index a15cd8a..10ead2c 100644
 -on late-resume
 -    # Restore normal CPU scaling frequency on screen resume
 -    write /sys/devices/system/cpu/cpufreq/scaling_max_freq 996000
-+    # Disable KSM daemon background page-scanning CPU overhead
-+    write /sys/kernel/mm/ksm/run 0
++    write /proc/sys/net/ipv4/tcp_sack 1
++    write /proc/sys/net/ipv4/tcp_tw_reuse 1
++    write /proc/sys/net/ipv4/tcp_fin_timeout 15
++    write /proc/sys/net/ipv4/tcp_slow_start_after_idle 0
++    write /proc/sys/net/ipv4/tcp_fastopen 3
++    write /proc/sys/net/ipv4/tcp_no_metrics_save 1
  
  on property:sys.boot_completed=1
      start e70q10_eink_defaults
-@@ -116,6 +169,11 @@ on property:sys.boot_completed=1
+@@ -116,6 +166,11 @@ on property:sys.boot_completed=1
      stop cameraserver
      stop drm
      stop mediadrm
@@ -352,7 +350,7 @@ index a15cd8a..10ead2c 100644
  
  service e70q10_eink_defaults /system/bin/sh /system/bin/e70q10-eink-settings
      class late_start
-@@ -176,3 +234,33 @@ on property:sys.ridi.root_restart_adb=1 && property:init.svc.adbd=running
+@@ -176,3 +231,33 @@ on property:sys.ridi.root_restart_adb=1 && property:init.svc.adbd=running
  
  on property:sys.ridi.root_restart_adb=1 && property:init.svc.adbd=stopped
      setprop sys.ridi.root_restart_adb 0
@@ -60993,7 +60991,7 @@ index ede00f3..235b74e 100644
 +allow { zygote system_server appdomain } ridi_font_data_file:file r_file_perms;
 +
 diff --git a/device/ridi/e70q10/tools/build_android8.sh b/device/ridi/e70q10/tools/build_android8.sh
-index 6c1f401..16d0f65 100755
+index 6c1f401..91eb21d 100755
 --- a/device/ridi/e70q10/tools/build_android8.sh
 +++ b/device/ridi/e70q10/tools/build_android8.sh
 @@ -20,11 +20,14 @@ export PATH="$tool_bin:$JAVA_HOME/bin:$PATH"
@@ -61026,7 +61024,34 @@ index 6c1f401..16d0f65 100755
          min_free_gb="${E70Q10_MIN_FREE_GB:-25}"
          out_parent="$(dirname "$OUT_DIR")"
          if [[ ! -d "$out_parent" ]]; then
-@@ -108,13 +115,15 @@ case "${1:-check}" in
+@@ -69,13 +76,26 @@ case "${1:-check}" in
+         for build_target in "$@"; do
+             [[ "$build_target" != systemimage ]] || want_system=1
+             [[ "$build_target" != vendorimage ]] || want_vendor=1
++            [[ "$build_target" != droid ]] || { want_system=1; want_vendor=1; }
+         done
+         if (( want_system && !want_vendor )); then
+             set -- "$@" vendorimage
++            want_vendor=1
+             echo "Adding vendorimage: apply system.img and vendor.img together"
+         fi
+         mkdir -p "$ANDROID_DATA"
+         product_out="$OUT_DIR/target/product/e70q10"
++        if (( want_vendor )) && [[ -n "${E70Q10_WIFI_MODULE:-}" && -f "$E70Q10_WIFI_MODULE" ]]; then
++            symvers="$product_out/obj/KERNEL_OBJ/Module.symvers"
++            if [[ -f "$symvers" ]] && command -v modprobe >/dev/null 2>&1; then
++                ko_crc="$(modprobe --dump-modversions "$E70Q10_WIFI_MODULE" 2>/dev/null | awk '$2 == "module_layout" {print $1; exit}')"
++                kern_crc="$(awk '$2 == "module_layout" {print $1; exit}' "$symvers")"
++                if [[ -n "$ko_crc" && -n "$kern_crc" && "$ko_crc" != "$kern_crc" ]]; then
++                    echo "8189fs.ko module_layout CRC ($ko_crc) disagrees with Module.symvers ($kern_crc); rerun build-wifi.py" >&2
++                    exit 2
++                fi
++            fi
++        fi
+         # Non-eng Android 8 shows "internal problem" when the system and vendor
+         # fingerprints differ (Build.isBuildConsistent). The fingerprint embeds
+         # the make start time and build.prop only regenerates when its deps
+@@ -108,13 +128,15 @@ case "${1:-check}" in
              # Key migration RAM image for this exact build (policy + boot security
              # policy embedded). The updater runtime is pinned; see its README.
              signing_runtime="${RIDI_SIGNING_RUNTIME:-$workspace/porting/e70q10/signing-runtime/runtime.zip}"
