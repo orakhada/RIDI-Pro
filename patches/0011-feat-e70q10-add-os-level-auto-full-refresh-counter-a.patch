@@ -405,7 +405,7 @@ index 2104551..6963c45 100644
          <name>android.hardware.wifi</name>
          <transport>hwbinder</transport>
 diff --git a/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml b/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml
-index 63caf74..4e559cb 100644
+index 63caf74..d72bd73 100644
 --- a/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml
 +++ b/device/ridi/e70q10/overlay/frameworks/base/core/res/res/values/config.xml
 @@ -1,5 +1,9 @@
@@ -429,6 +429,18 @@ index 63caf74..4e559cb 100644
  
      <!-- PAPER exposes power off only. SystemUI appends the explicit cancel row. -->
      <string-array translatable="false" name="config_globalActionsList">
+@@ -44,4 +52,11 @@
+          apps such as Moon+ Reader call AppWidgetManager on pause and crash on a
+          null manager, but no launcher here hosts widgets, so the service stays idle. -->
+     <bool name="config_enableAppWidgetService">true</bool>
++
++    <!-- Optimize eMMC SQLite write throughput (Android 9+ default crash-safe mode)
++         and halve per-query CursorWindow ashmem peak buffer size on 1 GB RAM. -->
++    <string name="db_default_journal_mode" translatable="false">WAL</string>
++    <string name="db_default_sync_mode" translatable="false">NORMAL</string>
++    <string name="db_wal_sync_mode" translatable="false">NORMAL</string>
++    <integer name="config_cursorWindowSize">1024</integer>
+ </resources>
 diff --git a/device/ridi/e70q10/paper_launcher/AndroidManifest.xml b/device/ridi/e70q10/paper_launcher/AndroidManifest.xml
 index bfdca2f..4d6d6d8 100644
 --- a/device/ridi/e70q10/paper_launcher/AndroidManifest.xml
@@ -81718,15 +81730,20 @@ index 68e46c4..1320ccd 100644
  
  static void hwc_registerProcs(struct hwc_composer_device_1 *dev,
 diff --git a/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig b/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig
-index bda55725..9cdd4edf 100644
+index bda55725..9bb1e45a 100644
 --- a/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig
 +++ b/vendor/nxp-opensource/kernel_imx/arch/arm/configs/e70q10_defconfig
-@@ -7,11 +7,11 @@ CONFIG_TASKSTATS=y
- CONFIG_TASK_DELAY_ACCT=y
+@@ -4,14 +4,14 @@ CONFIG_AUDIT=y
+ CONFIG_NO_HZ=y
+ CONFIG_HIGH_RES_TIMERS=y
+ CONFIG_TASKSTATS=y
+-CONFIG_TASK_DELAY_ACCT=y
++# CONFIG_TASK_DELAY_ACCT is not set
  CONFIG_TASK_XACCT=y
- CONFIG_TASK_IO_ACCOUNTING=y
+-CONFIG_TASK_IO_ACCOUNTING=y
 -CONFIG_IKCONFIG=y
 -CONFIG_IKCONFIG_PROC=y
++# CONFIG_TASK_IO_ACCOUNTING is not set
 +# CONFIG_IKCONFIG is not set
 +# CONFIG_IKCONFIG_PROC is not set
  CONFIG_LOG_BUF_SHIFT=18
@@ -82008,9 +82025,14 @@ index bda55725..9cdd4edf 100644
  CONFIG_NTFS_RW=y
  CONFIG_TMPFS=y
  CONFIG_TMPFS_POSIX_ACL=y
-@@ -691,7 +644,7 @@ CONFIG_PANIC_TIMEOUT=5
- CONFIG_SCHEDSTATS=y
- CONFIG_TIMER_STATS=y
+@@ -688,10 +641,10 @@ CONFIG_NLS_UTF8=y
+ CONFIG_MAGIC_SYSRQ=y
+ CONFIG_DETECT_HUNG_TASK=y
+ CONFIG_PANIC_TIMEOUT=5
+-CONFIG_SCHEDSTATS=y
+-CONFIG_TIMER_STATS=y
++# CONFIG_SCHEDSTATS is not set
++# CONFIG_TIMER_STATS is not set
  # CONFIG_DEBUG_BUGVERBOSE is not set
 -CONFIG_ENABLE_DEFAULT_TRACERS=y
 +# CONFIG_ENABLE_DEFAULT_TRACERS is not set
