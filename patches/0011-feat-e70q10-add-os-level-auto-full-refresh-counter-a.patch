@@ -69564,10 +69564,47 @@ index aa8a8056..27483baa 100644
          }
      }
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java
-index 29501a35..877f1ecc 100644
+index 29501a35..3a4a624b 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverController.java
-@@ -60,6 +60,7 @@ public class ReaderScreensaverController {
+@@ -7,11 +7,19 @@ package com.android.systemui.ridi;
+ 
+ import android.content.ContentResolver;
+ import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
+ import android.database.ContentObserver;
+ import android.graphics.Bitmap;
+ import android.graphics.BitmapFactory;
++import android.graphics.Canvas;
++import android.graphics.Color;
++import android.graphics.Paint;
+ import android.graphics.PixelFormat;
+ import android.graphics.Rect;
++import android.graphics.RectF;
++import android.graphics.Typeface;
++import android.os.BatteryManager;
+ import android.os.Handler;
+ import android.os.HandlerThread;
+ import android.os.Looper;
+@@ -21,6 +29,7 @@ import android.os.SystemClock;
+ import android.os.Trace;
+ import android.os.UserHandle;
+ import android.provider.Settings;
++import android.text.format.DateFormat;
+ import android.util.DisplayMetrics;
+ import android.util.Log;
+ import android.view.LayoutInflater;
+@@ -34,6 +43,8 @@ import com.android.systemui.R;
+ 
+ import java.io.File;
+ import java.io.IOException;
++import java.util.Calendar;
++import java.util.Locale;
+ 
+ /**
+  * Draws the suspend image once, just before the display is powered down.
+@@ -60,6 +71,7 @@ public class ReaderScreensaverController {
      private final Object mImageCacheLock = new Object();
  
      private View mView;
@@ -69575,7 +69612,7 @@ index 29501a35..877f1ecc 100644
      private int mSequence = initialSequence();
      private Handler mImagePreloadHandler;
      private int mImageCacheGeneration;
-@@ -79,12 +80,11 @@ public class ReaderScreensaverController {
+@@ -79,12 +91,11 @@ public class ReaderScreensaverController {
          final int overlayTop;
          final Rect alphaBounds;
          final boolean hasTransparency;
@@ -69589,7 +69626,7 @@ index 29501a35..877f1ecc 100644
              this.path = path;
              this.lastModified = lastModified;
              this.fileLength = fileLength;
-@@ -96,7 +96,6 @@ public class ReaderScreensaverController {
+@@ -96,7 +107,6 @@ public class ReaderScreensaverController {
              this.overlayTop = overlayTop;
              this.alphaBounds = alphaBounds;
              this.hasTransparency = hasTransparency;
@@ -69597,7 +69634,30 @@ index 29501a35..877f1ecc 100644
          }
      }
  
-@@ -145,7 +144,7 @@ public class ReaderScreensaverController {
+@@ -138,6 +148,22 @@ public class ReaderScreensaverController {
+             return;
+         }
+         final int style = ReaderScreensaverSettings.getStyle(resolver);
++        if (style == ReaderScreensaverSettings.STYLE_TRANSPARENT) {
++            Trace.endSection();
++            return;
++        }
++        if (style == ReaderScreensaverSettings.STYLE_TRANSPARENT_BADGE) {
++            final CachedImage badge = buildTransparentBadgeOverlay(resolver);
++            if (badge != null) {
++                try {
++                    submitImageOverlay(badge);
++                } finally {
++                    releaseCachedImageLocked(badge);
++                }
++            }
++            Trace.endSection();
++            return;
++        }
+         final CachedImage cached = obtainImageForSuspend(
+                 imagePathForStyle(style, resolver));
+         if (cached != null && submitImageOverlay(cached)) {
+@@ -145,7 +171,7 @@ public class ReaderScreensaverController {
              return;
          }
          if (!mContext.getSystemService(android.os.PowerManager.class).isInteractive()) {
@@ -69606,7 +69666,7 @@ index 29501a35..877f1ecc 100644
                  // Transparent images require the native base-preserving path.
                  // Never replace their untouched pixels with a white notice.
                  mContext.getSystemService(android.os.PowerManager.class).wakeUp(
-@@ -202,6 +201,8 @@ public class ReaderScreensaverController {
+@@ -202,6 +228,8 @@ public class ReaderScreensaverController {
              Log.w(TAG, "Could not remove the suspend image", e);
          }
          mView = null;
@@ -69615,7 +69675,7 @@ index 29501a35..877f1ecc 100644
          Trace.endSection();
      }
  
-@@ -291,11 +292,16 @@ public class ReaderScreensaverController {
+@@ -291,11 +319,16 @@ public class ReaderScreensaverController {
          final TextView notice = view.findViewById(R.id.screensaver_notice);
          final ImageView image = view.findViewById(R.id.screensaver_image);
  
@@ -69637,7 +69697,7 @@ index 29501a35..877f1ecc 100644
          image.setVisibility(showingImage ? View.VISIBLE : View.GONE);
  
          final boolean wantClock = false;
-@@ -312,7 +318,22 @@ public class ReaderScreensaverController {
+@@ -312,7 +345,22 @@ public class ReaderScreensaverController {
      private String imagePathForStyle(int style, ContentResolver resolver) {
          switch (style) {
              case ReaderScreensaverSettings.STYLE_USER:
@@ -69661,7 +69721,7 @@ index 29501a35..877f1ecc 100644
              case ReaderScreensaverSettings.STYLE_BASIC:
              default:
                  return "/system/usr/sleep/suspend.jpg";
-@@ -460,8 +481,7 @@ public class ReaderScreensaverController {
+@@ -460,8 +508,7 @@ public class ReaderScreensaverController {
              final int top = (metrics.heightPixels - height) / 2;
              final CachedImage image = new CachedImage(file.getAbsolutePath(),
                      file.lastModified(), file.length(), memory, width, height,
@@ -69671,7 +69731,160 @@ index 29501a35..877f1ecc 100644
              memory = null;
              return image;
          } catch (IOException | ArithmeticException | OutOfMemoryError e) {
-@@ -608,8 +628,50 @@ public class ReaderScreensaverController {
+@@ -538,7 +585,9 @@ public class ReaderScreensaverController {
+         final ContentResolver resolver = mContext.getContentResolver();
+         final int style = ReaderScreensaverSettings.getStyle(resolver);
+         final String path;
+-        if (!ReaderScreensaverSettings.isEnabled(resolver)) {
++        if (!ReaderScreensaverSettings.isEnabled(resolver)
++                || style == ReaderScreensaverSettings.STYLE_TRANSPARENT
++                || style == ReaderScreensaverSettings.STYLE_TRANSPARENT_BADGE) {
+             path = null;
+         } else if (style == ReaderScreensaverSettings.STYLE_BASIC) {
+             path = "/system/usr/sleep/suspend.jpg";
+@@ -601,6 +650,141 @@ public class ReaderScreensaverController {
+         return metrics;
+     }
+ 
++    private CachedImage buildTransparentBadgeOverlay(ContentResolver resolver) {
++        final DisplayMetrics metrics = getPhysicalPanelMetrics();
++        final float density = Math.max(1f, metrics.density);
++
++        final Calendar cal = Calendar.getInstance();
++        final String timeText;
++        if (DateFormat.is24HourFormat(mContext)) {
++            timeText = String.format(Locale.US, "%02d:%02d",
++                    cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE));
++        } else {
++            final int h12 = cal.get(Calendar.HOUR);
++            final int hour = (h12 == 0) ? 12 : h12;
++            final String amPm = (cal.get(Calendar.AM_PM) == Calendar.AM) ? "오전" : "오후";
++            timeText = String.format(Locale.US, "%s %d:%02d", amPm, hour, cal.get(Calendar.MINUTE));
++        }
++
++        int pct = -1;
++        boolean charging = false;
++        if (ReaderScreensaverSettings.showBattery(resolver)) {
++            final Intent bat = mContext.registerReceiver(
++                    null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
++            if (bat != null) {
++                final int level = bat.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
++                final int scale = bat.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
++                final int status = bat.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
++                if (level >= 0 && scale > 0) {
++                    pct = Math.round(level * 100f / scale);
++                }
++                charging = status == BatteryManager.BATTERY_STATUS_CHARGING
++                        || status == BatteryManager.BATTERY_STATUS_FULL;
++            }
++        }
++
++        final StringBuilder label = new StringBuilder();
++        label.append("절전 중  ·  ").append(timeText);
++        if (pct >= 0) {
++            label.append("  ·  ").append(pct).append("%");
++            if (charging) {
++                label.append("+");
++            }
++        }
++        final String text = label.toString();
++
++        final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++        textPaint.setColor(Color.BLACK);
++        textPaint.setTextSize(15f * density);
++        textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
++
++        final Paint.FontMetrics fm = textPaint.getFontMetrics();
++        final float textW = textPaint.measureText(text);
++        final float textH = fm.descent - fm.ascent;
++        final float padX = 20f * density;
++        final float padY = 10f * density;
++        final float strokePx = Math.max(2f, 2f * density);
++        final float radius = 8f * density;
++
++        final int maxWidth = Math.max(120, metrics.widthPixels - Math.round(32f * density));
++        final int width = Math.min(maxWidth, Math.round(textW + padX * 2f + strokePx * 2f));
++        final int height = Math.max(Math.round(38f * density),
++                Math.round(textH + padY * 2f + strokePx * 2f));
++
++        Bitmap bitmap = null;
++        MemoryFile memory = null;
++        try {
++            bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
++            final Canvas canvas = new Canvas(bitmap);
++            final float halfStroke = strokePx / 2f;
++            final RectF pill = new RectF(halfStroke, halfStroke,
++                    width - halfStroke, height - halfStroke);
++
++            final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++            fillPaint.setStyle(Paint.Style.FILL);
++            fillPaint.setColor(Color.WHITE);
++            canvas.drawRoundRect(pill, radius, radius, fillPaint);
++
++            final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
++            borderPaint.setStyle(Paint.Style.STROKE);
++            borderPaint.setStrokeWidth(strokePx);
++            borderPaint.setColor(Color.BLACK);
++            canvas.drawRoundRect(pill, radius, radius, borderPaint);
++
++            final float textX = (width - textW) / 2f;
++            final float textBaseline = height / 2f - (fm.ascent + fm.descent) / 2f;
++            canvas.drawText(text, textX, textBaseline, textPaint);
++
++            final int stride = Math.multiplyExact(width, 4);
++            final int byteCount = Math.multiplyExact(stride, height);
++            memory = new MemoryFile("ridi-sleep-badge", byteCount);
++            memory.allowPurging(false);
++
++            final int[] pixels = new int[width];
++            final byte[] bytes = new byte[stride];
++            int minX = width;
++            int minY = height;
++            int maxX = -1;
++            int maxY = -1;
++            for (int y = 0; y < height; y++) {
++                bitmap.getPixels(pixels, 0, width, 0, y, width, 1);
++                for (int x = 0; x < width; x++) {
++                    final int color = pixels[x];
++                    final int alpha = color >>> 24;
++                    final int offset = x * 4;
++                    bytes[offset] = (byte) alpha;
++                    bytes[offset + 1] = (byte) (color >>> 16);
++                    bytes[offset + 2] = (byte) (color >>> 8);
++                    bytes[offset + 3] = (byte) color;
++                    if (alpha != 0) {
++                        minX = Math.min(minX, x);
++                        minY = Math.min(minY, y);
++                        maxX = Math.max(maxX, x);
++                        maxY = Math.max(maxY, y);
++                    }
++                }
++                memory.writeBytes(bytes, 0, y * stride, stride);
++            }
++            final Rect alphaBounds = maxX < minX || maxY < minY
++                    ? new Rect() : new Rect(minX, minY, maxX + 1, maxY + 1);
++            final int left = Math.max(0, (metrics.widthPixels - width) / 2);
++            final int top = Math.max(0,
++                    metrics.heightPixels - height - Math.round(42f * density));
++            final CachedImage result = new CachedImage("badge", 0L, byteCount,
++                    memory, width, height, stride, left, top, alphaBounds, true);
++            memory = null;
++            return result;
++        } catch (IOException | ArithmeticException | OutOfMemoryError e) {
++            Log.w(TAG, "Could not build transparent sleep badge overlay", e);
++            return null;
++        } finally {
++            if (memory != null) {
++                memory.close();
++            }
++            recycleBitmapLocked(bitmap);
++        }
++    }
++
+     private static void releaseCachedImageLocked(CachedImage image) {
+         if (image == null) {
+             return;
+@@ -608,8 +792,50 @@ public class ReaderScreensaverController {
          if (image.overlayMemory != null) {
              image.overlayMemory.close();
          }
@@ -69724,6 +69937,31 @@ index 29501a35..877f1ecc 100644
      }
  
  }
+diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverSettings.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverSettings.java
+index 1208be93..2c7b6c33 100644
+--- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverSettings.java
++++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderScreensaverSettings.java
+@@ -42,6 +42,10 @@ public final class ReaderScreensaverSettings {
+     public static final int STYLE_BASIC = 0;
+     /** One selected image from the user's Sleepingscreen directory. */
+     public static final int STYLE_USER = 2;
++    /** Keep the current display frame untouched when entering sleep. */
++    public static final int STYLE_TRANSPARENT = 3;
++    /** Keep the current display frame and overlay a compact status badge. */
++    public static final int STYLE_TRANSPARENT_BADGE = 4;
+ 
+     public static final int DEFAULT_STYLE = STYLE_BASIC;
+ 
+@@ -53,7 +57,8 @@ public final class ReaderScreensaverSettings {
+ 
+     public static int getStyle(ContentResolver resolver) {
+         final int style = Settings.System.getInt(resolver, STYLE, DEFAULT_STYLE);
+-        if (style != STYLE_BASIC && style != STYLE_USER) {
++        if (style != STYLE_BASIC && style != STYLE_USER
++                && style != STYLE_TRANSPARENT && style != STYLE_TRANSPARENT_BADGE) {
+             return DEFAULT_STYLE;
+         }
+         return style;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 index 2496889f..416c1ab5 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
@@ -71197,9 +71435,16 @@ index 4eae8fa..6f3c2c3 100644
              android:gravity="center_vertical"
              android:paddingStart="5dp"
 diff --git a/packages/apps/Settings/res/layout/ridi_screensaver_settings.xml b/packages/apps/Settings/res/layout/ridi_screensaver_settings.xml
-index e106a8f..944e6be 100644
+index e106a8f..6a42528 100644
 --- a/packages/apps/Settings/res/layout/ridi_screensaver_settings.xml
 +++ b/packages/apps/Settings/res/layout/ridi_screensaver_settings.xml
+@@ -1,5 +1,5 @@
+ <?xml version="1.0" encoding="utf-8"?>
+-<!-- Stock RIDI sleep-screen popup for built-in and user-selected images. -->
++<!-- Stock-style popup for built-in, user-selected, and transparent sleep screen modes. -->
+ <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+     android:layout_height="match_parent"
 @@ -14,9 +14,9 @@
          <TextView
              android:id="@+id/screensaver_back"
@@ -71212,6 +71457,439 @@ index e106a8f..944e6be 100644
              android:drawablePadding="7dp"
              android:gravity="center_vertical"
              android:paddingStart="5dp"
+@@ -30,131 +30,325 @@
+             android:layout_height="1dp"
+             android:background="#ff000000" />
+ 
+-        <TextView
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_marginStart="20dp"
+-            android:layout_marginTop="15dp"
+-            android:text="현재 슬립 화면"
+-            android:textColor="#ff000000"
+-            android:textSize="15sp"
+-            android:textStyle="bold" />
++        <ScrollView
++            android:layout_width="match_parent"
++            android:layout_height="0dp"
++            android:layout_weight="1"
++            android:fadeScrollbars="false">
+ 
+-        <FrameLayout
+-            android:layout_width="200dp"
+-            android:layout_height="267dp"
+-            android:layout_gravity="center_horizontal"
+-            android:background="@drawable/ridi_sleep_screen_outline">
+-
+-            <FrameLayout
+-                android:layout_width="158dp"
+-                android:layout_height="210dp"
+-                android:layout_gravity="center"
+-                android:background="@drawable/ridi_preview_frame"
+-                android:padding="1dp">
+-
+-                <ImageView
+-                    android:id="@+id/screensaver_preview"
+-                    android:layout_width="156dp"
+-                    android:layout_height="208dp"
+-                    android:contentDescription="현재 슬립 화면 미리보기"
+-                    android:scaleType="fitCenter" />
++            <LinearLayout
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:orientation="vertical"
++                android:paddingBottom="12dp">
+ 
+                 <TextView
+-                    android:id="@+id/screensaver_preview_empty"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="match_parent"
+-                    android:gravity="center"
+-                    android:padding="14dp"
+-                    android:text="슬립 이미지를\n선택해 주세요"
+-                    android:textColor="#ff777777"
+-                    android:textSize="13sp" />
+-            </FrameLayout>
+-        </FrameLayout>
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:layout_marginStart="20dp"
++                    android:layout_marginTop="12dp"
++                    android:layout_marginBottom="6dp"
++                    android:text="현재 슬립 화면"
++                    android:textColor="#ff000000"
++                    android:textSize="15sp"
++                    android:textStyle="bold" />
+ 
+-        <TextView
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_marginStart="20dp"
+-            android:layout_marginTop="27dp"
+-            android:layout_marginBottom="10dp"
+-            android:text="슬립 화면 선택"
+-            android:textColor="#ff000000"
+-            android:textSize="15sp"
+-            android:textStyle="bold" />
++                <FrameLayout
++                    android:layout_width="170dp"
++                    android:layout_height="226dp"
++                    android:layout_gravity="center_horizontal"
++                    android:background="@drawable/ridi_sleep_screen_outline">
+ 
+-        <LinearLayout
+-            android:id="@+id/screensaver_user_image"
+-            android:layout_width="match_parent"
+-            android:layout_height="51dp"
+-            android:layout_marginStart="31dp"
+-            android:layout_marginEnd="16dp"
+-            android:background="@drawable/ridi_row_background"
+-            android:clickable="true"
+-            android:focusable="true"
+-            android:gravity="center_vertical"
+-            android:orientation="horizontal">
++                    <FrameLayout
++                        android:layout_width="136dp"
++                        android:layout_height="180dp"
++                        android:layout_gravity="center"
++                        android:background="@drawable/ridi_preview_frame"
++                        android:padding="1dp">
+ 
+-            <ImageView
+-                android:id="@+id/screensaver_selected_check"
+-                android:layout_width="30dp"
+-                android:layout_height="match_parent"
+-                android:layout_marginEnd="8dp"
+-                android:contentDescription="선택됨"
+-                android:scaleType="centerInside"
+-                android:src="@drawable/ridi_sleep_check" />
++                        <ImageView
++                            android:id="@+id/screensaver_preview"
++                            android:layout_width="match_parent"
++                            android:layout_height="match_parent"
++                            android:contentDescription="현재 슬립 화면 미리보기"
++                            android:scaleType="fitCenter" />
+ 
+-            <LinearLayout
+-                android:layout_width="0dp"
+-                android:layout_height="match_parent"
+-                android:layout_weight="1"
+-                android:gravity="center_vertical"
+-                android:orientation="vertical">
++                        <TextView
++                            android:id="@+id/screensaver_preview_empty"
++                            android:layout_width="match_parent"
++                            android:layout_height="match_parent"
++                            android:gravity="center"
++                            android:padding="12dp"
++                            android:text="슬립 이미지를\n선택해 주세요"
++                            android:textColor="#ff555555"
++                            android:textSize="12sp" />
++
++                        <TextView
++                            android:id="@+id/screensaver_preview_badge"
++                            android:layout_width="wrap_content"
++                            android:layout_height="wrap_content"
++                            android:layout_gravity="bottom|center_horizontal"
++                            android:layout_marginBottom="8dp"
++                            android:background="@drawable/ridi_preview_frame"
++                            android:paddingStart="8dp"
++                            android:paddingTop="3dp"
++                            android:paddingEnd="8dp"
++                            android:paddingBottom="3dp"
++                            android:text="절전 중 · 85%"
++                            android:textColor="#ff000000"
++                            android:textSize="10sp"
++                            android:textStyle="bold"
++                            android:visibility="gone" />
++                    </FrameLayout>
++                </FrameLayout>
+ 
+                 <TextView
+-                    android:layout_width="match_parent"
++                    android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:ellipsize="end"
+-                    android:singleLine="true"
+-                    android:text="슬립 이미지 선택"
++                    android:layout_marginStart="20dp"
++                    android:layout_marginTop="16dp"
++                    android:layout_marginBottom="6dp"
++                    android:text="슬립 화면 선택"
+                     android:textColor="#ff000000"
+-                    android:textSize="17sp"
++                    android:textSize="15sp"
+                     android:textStyle="bold" />
+ 
++                <LinearLayout
++                    android:id="@+id/screensaver_style_basic"
++                    android:layout_width="match_parent"
++                    android:layout_height="51dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="@drawable/ridi_row_background"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:gravity="center_vertical"
++                    android:orientation="horizontal">
++
++                    <ImageView
++                        android:id="@+id/screensaver_check_basic"
++                        android:layout_width="28dp"
++                        android:layout_height="match_parent"
++                        android:layout_marginEnd="8dp"
++                        android:contentDescription="선택됨"
++                        android:scaleType="centerInside"
++                        android:src="@drawable/ridi_sleep_check" />
++
++                    <LinearLayout
++                        android:layout_width="0dp"
++                        android:layout_height="match_parent"
++                        android:layout_weight="1"
++                        android:gravity="center_vertical"
++                        android:orientation="vertical">
++
++                        <TextView
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:singleLine="true"
++                            android:text="기본 슬립 화면"
++                            android:textColor="#ff000000"
++                            android:textSize="16sp"
++                            android:textStyle="bold" />
++
++                        <TextView
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:singleLine="true"
++                            android:text="기본 탑재 이미지 표시"
++                            android:textColor="#ff666666"
++                            android:textSize="12sp" />
++                    </LinearLayout>
++                </LinearLayout>
++
++                <View
++                    android:layout_width="match_parent"
++                    android:layout_height="1dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="#ffcccccc" />
++
++                <LinearLayout
++                    android:id="@+id/screensaver_user_image"
++                    android:layout_width="match_parent"
++                    android:layout_height="51dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="@drawable/ridi_row_background"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:gravity="center_vertical"
++                    android:orientation="horizontal">
++
++                    <ImageView
++                        android:id="@+id/screensaver_selected_check"
++                        android:layout_width="28dp"
++                        android:layout_height="match_parent"
++                        android:layout_marginEnd="8dp"
++                        android:contentDescription="선택됨"
++                        android:scaleType="centerInside"
++                        android:src="@drawable/ridi_sleep_check" />
++
++                    <LinearLayout
++                        android:layout_width="0dp"
++                        android:layout_height="match_parent"
++                        android:layout_weight="1"
++                        android:gravity="center_vertical"
++                        android:orientation="vertical">
++
++                        <TextView
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:ellipsize="end"
++                            android:singleLine="true"
++                            android:text="사용자 슬립 화면 (투명 PNG 지원)"
++                            android:textColor="#ff000000"
++                            android:textSize="16sp"
++                            android:textStyle="bold" />
++
++                        <TextView
++                            android:id="@+id/screensaver_image_name"
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:ellipsize="middle"
++                            android:singleLine="true"
++                            android:textColor="#ff666666"
++                            android:textSize="12sp" />
++                    </LinearLayout>
++
++                    <ImageView
++                        android:layout_width="28dp"
++                        android:layout_height="match_parent"
++                        android:contentDescription="열기"
++                        android:scaleType="centerInside"
++                        android:src="@drawable/ridi_sleep_more" />
++                </LinearLayout>
++
++                <View
++                    android:layout_width="match_parent"
++                    android:layout_height="1dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="#ffcccccc" />
++
++                <LinearLayout
++                    android:id="@+id/screensaver_style_transparent"
++                    android:layout_width="match_parent"
++                    android:layout_height="51dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="@drawable/ridi_row_background"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:gravity="center_vertical"
++                    android:orientation="horizontal">
++
++                    <ImageView
++                        android:id="@+id/screensaver_check_transparent"
++                        android:layout_width="28dp"
++                        android:layout_height="match_parent"
++                        android:layout_marginEnd="8dp"
++                        android:contentDescription="선택됨"
++                        android:scaleType="centerInside"
++                        android:src="@drawable/ridi_sleep_check" />
++
++                    <LinearLayout
++                        android:layout_width="0dp"
++                        android:layout_height="match_parent"
++                        android:layout_weight="1"
++                        android:gravity="center_vertical"
++                        android:orientation="vertical">
++
++                        <TextView
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:singleLine="true"
++                            android:text="완전 투명 (Onyx 스타일)"
++                            android:textColor="#ff000000"
++                            android:textSize="16sp"
++                            android:textStyle="bold" />
++
++                        <TextView
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:singleLine="true"
++                            android:text="읽던 화면 그대로 유지 · 전환 깜빡임 없음"
++                            android:textColor="#ff666666"
++                            android:textSize="12sp" />
++                    </LinearLayout>
++                </LinearLayout>
++
++                <View
++                    android:layout_width="match_parent"
++                    android:layout_height="1dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="#ffcccccc" />
++
++                <LinearLayout
++                    android:id="@+id/screensaver_style_transparent_badge"
++                    android:layout_width="match_parent"
++                    android:layout_height="51dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="@drawable/ridi_row_background"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:gravity="center_vertical"
++                    android:orientation="horizontal">
++
++                    <ImageView
++                        android:id="@+id/screensaver_check_transparent_badge"
++                        android:layout_width="28dp"
++                        android:layout_height="match_parent"
++                        android:layout_marginEnd="8dp"
++                        android:contentDescription="선택됨"
++                        android:scaleType="centerInside"
++                        android:src="@drawable/ridi_sleep_check" />
++
++                    <LinearLayout
++                        android:layout_width="0dp"
++                        android:layout_height="match_parent"
++                        android:layout_weight="1"
++                        android:gravity="center_vertical"
++                        android:orientation="vertical">
++
++                        <TextView
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:singleLine="true"
++                            android:text="투명 + 미니 절전 배지"
++                            android:textColor="#ff000000"
++                            android:textSize="16sp"
++                            android:textStyle="bold" />
++
++                        <TextView
++                            android:layout_width="match_parent"
++                            android:layout_height="wrap_content"
++                            android:singleLine="true"
++                            android:text="읽던 화면 하단에 절전 상태·시각·배터리 배지 표시"
++                            android:textColor="#ff666666"
++                            android:textSize="12sp" />
++                    </LinearLayout>
++                </LinearLayout>
++
++                <View
++                    android:layout_width="match_parent"
++                    android:layout_height="1dp"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginEnd="16dp"
++                    android:background="#ffcccccc" />
++
+                 <TextView
+-                    android:id="@+id/screensaver_image_name"
+                     android:layout_width="match_parent"
+                     android:layout_height="wrap_content"
+-                    android:ellipsize="middle"
+-                    android:singleLine="true"
++                    android:layout_marginStart="24dp"
++                    android:layout_marginTop="10dp"
++                    android:layout_marginEnd="20dp"
++                    android:lineSpacingExtra="2dp"
++                    android:text="Sleepingscreen 폴더의 투명 배경 PNG를 선택하면 읽던 화면 위에 오버레이로 합성됩니다."
+                     android:textColor="#ff666666"
+                     android:textSize="12sp" />
+             </LinearLayout>
+-
+-            <ImageView
+-                android:layout_width="30dp"
+-                android:layout_height="match_parent"
+-                android:contentDescription="열기"
+-                android:scaleType="centerInside"
+-                android:src="@drawable/ridi_sleep_more" />
+-        </LinearLayout>
+-
+-        <View
+-            android:layout_width="match_parent"
+-            android:layout_height="1dp"
+-            android:layout_marginStart="31dp"
+-            android:layout_marginEnd="16dp"
+-            android:background="#ffcccccc" />
+-
+-        <TextView
+-            android:layout_width="match_parent"
+-            android:layout_height="wrap_content"
+-            android:layout_marginStart="31dp"
+-            android:layout_marginTop="16dp"
+-            android:layout_marginEnd="31dp"
+-            android:lineSpacingExtra="2dp"
+-            android:text="기본 이미지 또는 내부 저장소의 Sleepingscreen 폴더에 넣은 이미지를 선택할 수 있습니다. 화면 크기에 맞춰 자동으로 표시됩니다."
+-            android:textColor="#ff666666"
+-            android:textSize="13sp" />
++        </ScrollView>
+     </LinearLayout>
+ </FrameLayout>
 diff --git a/packages/apps/Settings/res/values/ridi_reader_styles.xml b/packages/apps/Settings/res/values/ridi_reader_styles.xml
 index 860611e..3c7b5fe 100644
 --- a/packages/apps/Settings/res/values/ridi_reader_styles.xml
@@ -74821,11 +75499,115 @@ index 4725c25..acec955 100644
 +        String boundPath;
      }
  }
+diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettings.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettings.java
+index 5b1fb9b..9ef79fa 100644
+--- a/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettings.java
++++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettings.java
+@@ -26,6 +26,8 @@ final class RidiScreensaverSettings {
+ 
+     static final int STYLE_BASIC = 0;
+     static final int STYLE_USER = 2;
++    static final int STYLE_TRANSPARENT = 3;
++    static final int STYLE_TRANSPARENT_BADGE = 4;
+ 
+     static final int DEFAULT_STYLE = STYLE_BASIC;
+ 
+@@ -45,7 +47,8 @@ final class RidiScreensaverSettings {
+ 
+     static int getStyle(ContentResolver resolver) {
+         final int style = getRawStyle(resolver);
+-        if (style != STYLE_BASIC && style != STYLE_USER) {
++        if (style != STYLE_BASIC && style != STYLE_USER
++                && style != STYLE_TRANSPARENT && style != STYLE_TRANSPARENT_BADGE) {
+             Settings.System.putInt(resolver, STYLE, DEFAULT_STYLE);
+             return DEFAULT_STYLE;
+         }
+@@ -96,7 +99,8 @@ final class RidiScreensaverSettings {
+     }
+ 
+     static void setStyle(ContentResolver resolver, int style) {
+-        final int safeStyle = (style != STYLE_BASIC && style != STYLE_USER)
++        final int safeStyle = (style != STYLE_BASIC && style != STYLE_USER
++                && style != STYLE_TRANSPARENT && style != STYLE_TRANSPARENT_BADGE)
+                 ? DEFAULT_STYLE : style;
+         Settings.System.putInt(resolver, STYLE, safeStyle);
+         /* Keep compatibility with the stock 4.4.2 RIDI app and suspend code. */
+@@ -118,6 +122,15 @@ final class RidiScreensaverSettings {
+ 
+     static String styleLabel(ContentResolver resolver) {
+         final int style = getStyle(resolver);
+-        return style == STYLE_USER ? "사용자 슬립 화면" : "기본 슬립 화면";
++        if (style == STYLE_USER) {
++            return "사용자 슬립 화면";
++        }
++        if (style == STYLE_TRANSPARENT) {
++            return "완전 투명 (읽던 화면 유지)";
++        }
++        if (style == STYLE_TRANSPARENT_BADGE) {
++            return "투명 + 절전 배지";
++        }
++        return "기본 슬립 화면";
+     }
+ }
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettingsActivity.java
-index c39b378..4a9d4bd 100644
+index c39b378..37cc989 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiScreensaverSettingsActivity.java
-@@ -73,6 +73,13 @@ public class RidiScreensaverSettingsActivity extends Activity {
+@@ -18,14 +18,19 @@ import android.widget.TextView;
+ import com.android.settings.R;
+ 
+ import java.io.File;
++import java.util.Locale;
+ 
+-/** Stock-style popup for built-in and user-selected sleep images. */
++/** Stock-style popup for built-in, user-selected, and transparent sleep modes. */
+ public class RidiScreensaverSettingsActivity extends Activity {
+ 
+     private ImageView mPreview;
+     private TextView mEmptyPreview;
++    private TextView mPreviewBadge;
+     private TextView mImageName;
++    private ImageView mCheckBasic;
+     private ImageView mSelectedCheck;
++    private ImageView mCheckTransparent;
++    private ImageView mCheckTransparentBadge;
+     private Bitmap mPreviewBitmap;
+ 
+     @Override
+@@ -36,13 +41,32 @@ public class RidiScreensaverSettingsActivity extends Activity {
+ 
+         mPreview = findViewById(R.id.screensaver_preview);
+         mEmptyPreview = findViewById(R.id.screensaver_preview_empty);
++        mPreviewBadge = findViewById(R.id.screensaver_preview_badge);
+         mImageName = findViewById(R.id.screensaver_image_name);
++        mCheckBasic = findViewById(R.id.screensaver_check_basic);
+         mSelectedCheck = findViewById(R.id.screensaver_selected_check);
++        mCheckTransparent = findViewById(R.id.screensaver_check_transparent);
++        mCheckTransparentBadge = findViewById(R.id.screensaver_check_transparent_badge);
+ 
+         findViewById(R.id.screensaver_back).setOnClickListener(v -> finish());
++        findViewById(R.id.screensaver_style_basic).setOnClickListener(v -> {
++            RidiScreensaverSettings.setStyle(getContentResolver(),
++                    RidiScreensaverSettings.STYLE_BASIC);
++            refreshPreview();
++        });
+         findViewById(R.id.screensaver_user_image).setOnClickListener(v ->
+                 startActivity(new android.content.Intent(this,
+                         RidiScreensaverImagePickerActivity.class)));
++        findViewById(R.id.screensaver_style_transparent).setOnClickListener(v -> {
++            RidiScreensaverSettings.setStyle(getContentResolver(),
++                    RidiScreensaverSettings.STYLE_TRANSPARENT);
++            refreshPreview();
++        });
++        findViewById(R.id.screensaver_style_transparent_badge).setOnClickListener(v -> {
++            RidiScreensaverSettings.setStyle(getContentResolver(),
++                    RidiScreensaverSettings.STYLE_TRANSPARENT_BADGE);
++            refreshPreview();
++        });
+     }
+ 
+     @Override
+@@ -73,6 +97,13 @@ public class RidiScreensaverSettingsActivity extends Activity {
          super.onDestroy();
      }
  
@@ -74839,6 +75621,90 @@ index c39b378..4a9d4bd 100644
      @Override
      public void finish() {
          super.finish();
+@@ -81,29 +112,54 @@ public class RidiScreensaverSettingsActivity extends Activity {
+ 
+     private void refreshPreview() {
+         clearPreviewBitmap();
++        final int style = RidiScreensaverSettings.getStyle(getContentResolver());
+         final String selectedPath = RidiScreensaverSettings.getUserImagePath(
+                 getContentResolver());
+-        final String path = selectedPath == null ? "/system/usr/sleep/suspend.jpg" : selectedPath;
+-        final File image = new File(path);
+-        if (image != null && image.isFile() && image.canRead()) {
+-            mPreviewBitmap = decodeSampledBitmap(path, 312, 416);
++
++        mCheckBasic.setVisibility(
++                style == RidiScreensaverSettings.STYLE_BASIC ? View.VISIBLE : View.INVISIBLE);
++        mSelectedCheck.setVisibility(
++                style == RidiScreensaverSettings.STYLE_USER ? View.VISIBLE : View.INVISIBLE);
++        mCheckTransparent.setVisibility(
++                style == RidiScreensaverSettings.STYLE_TRANSPARENT ? View.VISIBLE : View.INVISIBLE);
++        mCheckTransparentBadge.setVisibility(
++                style == RidiScreensaverSettings.STYLE_TRANSPARENT_BADGE
++                        ? View.VISIBLE : View.INVISIBLE);
++
++        if (selectedPath != null) {
++            mImageName.setText(new File(selectedPath).getName());
++        } else {
++            mImageName.setText("선택된 이미지 없음");
+         }
+ 
+-        final boolean hasPreview = mPreviewBitmap != null;
+-        if (hasPreview && selectedPath != null
+-                && RidiScreensaverSettings.getStyle(getContentResolver())
+-                != RidiScreensaverSettings.STYLE_USER) {
+-            // Keep a registered selection authoritative without migrating
+-            // the default image merely because its preview is available.
+-            RidiScreensaverSettings.setStyle(getContentResolver(),
+-                    RidiScreensaverSettings.STYLE_USER);
++        if (style == RidiScreensaverSettings.STYLE_TRANSPARENT) {
++            mPreview.setVisibility(View.INVISIBLE);
++            mPreviewBadge.setVisibility(View.GONE);
++            mEmptyPreview.setText("읽던 화면 그대로 유지\n\n(완전 투명 슬립)");
++            mEmptyPreview.setVisibility(View.VISIBLE);
++        } else if (style == RidiScreensaverSettings.STYLE_TRANSPARENT_BADGE) {
++            mPreview.setVisibility(View.INVISIBLE);
++            mEmptyPreview.setText("읽던 화면 유지\n\n(하단 절전 배지 표시)");
++            mEmptyPreview.setVisibility(View.VISIBLE);
++            mPreviewBadge.setVisibility(View.VISIBLE);
++        } else {
++            mPreviewBadge.setVisibility(View.GONE);
++            final String path = (style == RidiScreensaverSettings.STYLE_USER)
++                    ? selectedPath : "/system/usr/sleep/suspend.jpg";
++            if (path != null) {
++                final File image = new File(path);
++                if (image.isFile() && image.canRead()) {
++                    mPreviewBitmap = decodeSampledBitmap(path, 312, 416);
++                }
++            }
++            final boolean hasPreview = mPreviewBitmap != null;
++            mPreview.setImageBitmap(mPreviewBitmap);
++            mPreview.setVisibility(hasPreview ? View.VISIBLE : View.INVISIBLE);
++            if (!hasPreview) {
++                mEmptyPreview.setText("슬립 이미지를\n선택해 주세요");
++            }
++            mEmptyPreview.setVisibility(hasPreview ? View.GONE : View.VISIBLE);
+         }
+-        mPreview.setImageBitmap(mPreviewBitmap);
+-        mPreview.setVisibility(hasPreview ? View.VISIBLE : View.INVISIBLE);
+-        mEmptyPreview.setVisibility(hasPreview ? View.GONE : View.VISIBLE);
+-        mSelectedCheck.setVisibility(hasPreview ? View.VISIBLE : View.INVISIBLE);
+-        mImageName.setText(hasPreview ? (selectedPath == null
+-                ? "기본 슬립 화면" : image.getName()) : "선택된 이미지 없음");
+         RidiEinkRefresh.invalidate(findViewById(android.R.id.content));
+     }
+ 
+@@ -133,7 +189,9 @@ public class RidiScreensaverSettingsActivity extends Activity {
+         }
+         final BitmapFactory.Options options = new BitmapFactory.Options();
+         options.inSampleSize = sample;
+-        options.inPreferredConfig = Bitmap.Config.RGB_565;
++        final boolean keepAlpha = path.toLowerCase(Locale.US).endsWith(".png");
++        options.inPreferredConfig = keepAlpha
++                ? Bitmap.Config.ARGB_8888 : Bitmap.Config.RGB_565;
+         return BitmapFactory.decodeFile(path, options);
+     }
+ }
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiWifiSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiWifiSettingsActivity.java
 index 09957af..352576e 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiWifiSettingsActivity.java
