@@ -65581,10 +65581,10 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..c962996
+index 0000000..52d76ea
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
-@@ -0,0 +1,3769 @@
+@@ -0,0 +1,3779 @@
 +package com.ridi.litelauncher;
 +
 +import android.Manifest;
@@ -65707,6 +65707,8 @@ index 0000000..c962996
 +            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
 +    private static final String ACTION_OPEN_EINK_CENTER =
 +            "com.android.settings.ridi.ACTION_OPEN_EINK_CENTER";
++    private static final String ACTION_OPEN_FRONTLIGHT =
++            "com.android.settings.ridi.ACTION_OPEN_FRONTLIGHT";
 +    private static final String EXTRA_EINK_MODE = "mode";
 +    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
 +    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
@@ -68304,13 +68306,21 @@ index 0000000..c962996
 +    }
 +
 +    private void openFrontlightSettings() {
++        Intent i = new Intent(ACTION_OPEN_FRONTLIGHT);
++        i.setClassName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER);
++        i.putExtra("anchor_bottom", false);
++        i.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
 +        try {
-+            Intent i = new Intent();
-+            i.setClassName(SETTINGS_PACKAGE, FRONTLIGHT_ACTIVITY);
-+            startActivity(i);
-+            overridePendingTransition(0, 0);
-+        } catch (ActivityNotFoundException | SecurityException e) {
-+            openDeviceSettings();
++            sendBroadcast(i);
++        } catch (RuntimeException e) {
++            try {
++                Intent fallback = new Intent();
++                fallback.setClassName(SETTINGS_PACKAGE, FRONTLIGHT_ACTIVITY);
++                startActivity(fallback);
++                overridePendingTransition(0, 0);
++            } catch (ActivityNotFoundException | SecurityException ignored) {
++                openDeviceSettings();
++            }
 +        }
 +    }
 +
@@ -70056,6 +70066,21 @@ index f0d6b1e8..6f323672 100644
                  android:gravity="center"
                  android:maxLines="1"
                  android:text="@string/ridi_quick_wifi"
+diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderFrontlightController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderFrontlightController.java
+index 215f5d45..d597af14 100644
+--- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderFrontlightController.java
++++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderFrontlightController.java
+@@ -43,6 +43,10 @@ final class ReaderFrontlightController {
+         return call(context, "set_color", value);
+     }
+ 
++    static State toggle(Context context) {
++        return call(context, "toggle", 0);
++    }
++
+     private static State call(Context context, String method, int value) {
+         try {
+             final Bundle extras = new Bundle();
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderQuickPanelActivity.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderQuickPanelActivity.java
 index b8e7d37c..3700cf9a 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderQuickPanelActivity.java
@@ -70934,7 +70959,7 @@ index 1208be93..2c7b6c33 100644
          }
          return style;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
-index 2496889f..b6ba4dbe 100644
+index 2496889f..dc5693be 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 @@ -47,7 +47,6 @@ import android.os.Handler;
@@ -70961,7 +70986,15 @@ index 2496889f..b6ba4dbe 100644
  import com.android.internal.logging.MetricsLogger;
  import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
  import com.android.keyguard.LatencyTracker;
-@@ -101,8 +102,6 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+@@ -77,6 +78,7 @@ import com.android.systemui.assist.AssistManager;
+ import com.android.systemui.fragments.FragmentHostManager;
+ import com.android.systemui.fragments.FragmentHostManager.FragmentListener;
+ import com.android.systemui.recents.Recents;
++import com.android.systemui.ridi.ReaderTopQuickBarController;
+ import com.android.systemui.stackdivider.Divider;
+ import com.android.systemui.statusbar.CommandQueue;
+ import com.android.systemui.statusbar.CommandQueue.Callbacks;
+@@ -101,8 +103,6 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
       * Serial consumed once by the display path to force a full-screen GC16
       * cleanup. Shared with the reader Settings and quick panel.
       */
@@ -70970,7 +71003,28 @@ index 2496889f..b6ba4dbe 100644
      private static final boolean DEBUG = false;
      private static final String EXTRA_DISABLE_STATE = "disabled_state";
  
-@@ -440,19 +439,22 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+@@ -425,34 +425,34 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+         return recents != null && recents.isPressed();
+     }
+ 
+-    /** Opens the reader's frontlight popup from the navigation bar. */
++    /** Opens the unified frontlight overlay anchored above the navigation bar. */
+     private void onRidiFrontlightClick(View v) {
+-        final Intent intent = new Intent();
+-        intent.setComponent(new ComponentName("com.android.settings",
+-                "com.android.settings.ridi.RidiFrontlightActivity"));
+-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+-                | Intent.FLAG_ACTIVITY_NO_ANIMATION
+-                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
++        final Intent intent = new Intent(ReaderTopQuickBarController.ACTION_SHOW_FRONTLIGHT);
++        intent.putExtra(ReaderTopQuickBarController.EXTRA_ANCHOR_BOTTOM, true);
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
+         try {
+-            getContext().startActivityAsUser(intent, UserHandle.CURRENT);
++            getContext().sendBroadcastAsUser(intent, UserHandle.CURRENT);
+         } catch (RuntimeException e) {
+-            Log.w(TAG, "Could not open the frontlight popup", e);
++            Log.w(TAG, "Could not open the frontlight overlay", e);
          }
      }
  
@@ -72098,10 +72152,10 @@ index 16aec8b8..347158e2 100644
          // that neither invalidate Views nor use the RIDI waveform API.
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
 new file mode 100644
-index 00000000..535ac0e6
+index 00000000..7043e0e8
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
-@@ -0,0 +1,1014 @@
+@@ -0,0 +1,1054 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72496,6 +72550,8 @@ index 00000000..535ac0e6
 +        mAdvancedToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
 +        mAdvancedToggleBtn.setTextColor(COLOR_PRIMARY_TEXT);
 +        mAdvancedToggleBtn.setGravity(Gravity.CENTER);
++        mAdvancedToggleBtn.setMaxLines(1);
++        mAdvancedToggleBtn.setEllipsize(TextUtils.TruncateAt.END);
 +        mAdvancedToggleBtn.setMinHeight(dp(34));
 +        mAdvancedToggleBtn.setPadding(p8, p6, p8, p6);
 +        mAdvancedToggleBtn.setBackground(makeBoxDrawable(
@@ -72612,10 +72668,48 @@ index 00000000..535ac0e6
 +            return;
 +        }
 +        mAdvancedContainer.setVisibility(mAdvancedExpanded ? View.VISIBLE : View.GONE);
-+        mAdvancedToggleBtn.setText(mAdvancedExpanded ? "고급 설정 접기  ▴" : "고급 설정  ▾");
++        if (mAdvancedExpanded) {
++            mAdvancedToggleBtn.setText("고급 설정 접기  ▴");
++        } else {
++            final String active = buildActiveAdvancedSummary();
++            mAdvancedToggleBtn.setText(active.isEmpty()
++                    ? "고급 설정  ▾"
++                    : "고급 설정 (" + active + ")  ▾");
++        }
 +        if (mRootLayout != null) {
 +            ReaderEinkRefresh.invalidate(mRootLayout);
 +        }
++    }
++
++    private String buildActiveAdvancedSummary() {
++        final StringBuilder sb = new StringBuilder();
++        if (mProfile[3] > 0 && mProfile[3] < DITHER_LABELS.length) {
++            appendSummaryToken(sb, DITHER_LABELS[mProfile[3]]);
++        }
++        if (mProfile[4] != 5) {
++            appendSummaryToken(sb, mProfile[4] <= 0 ? "자동끔" : (mProfile[4] + "회"));
++        }
++        if (mRefreshDelay != 800) {
++            appendSummaryToken(sb, String.format(Locale.US, "%.1f초", mRefreshDelay / 1000f));
++        }
++        if (mProfile[5] > 0) {
++            appendSummaryToken(sb, "필터 " + mProfile[5] + "ms");
++        }
++        if (mProfile[6] != -1) {
++            final int tbIdx = findNearestStepIndex(TEXT_BOLD_STEPS, mProfile[6]);
++            appendSummaryToken(sb, "글자 " + TEXT_BOLD_LABELS[tbIdx]);
++        }
++        if (mAppScopeEligible && mEditingApp && mProfile[7] > 0) {
++            appendSummaryToken(sb, "DPI " + mProfile[7]);
++        }
++        return sb.toString();
++    }
++
++    private static void appendSummaryToken(StringBuilder sb, String token) {
++        if (sb.length() > 0) {
++            sb.append(" · ");
++        }
++        sb.append(token);
 +    }
 +
 +    private void applyPreset(int index) {
@@ -72658,7 +72752,7 @@ index 00000000..535ac0e6
 +        label.setGravity(Gravity.CENTER_VERTICAL);
 +        label.setMaxLines(1);
 +        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-+                dp(68), ViewGroup.LayoutParams.WRAP_CONTENT);
++                dp(76), ViewGroup.LayoutParams.WRAP_CONTENT);
 +        lp.setMarginEnd(dp(4));
 +        label.setLayoutParams(lp);
 +        return label;
@@ -73118,10 +73212,10 @@ index 00000000..535ac0e6
 +}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..2ef6dd41
+index 00000000..21c0c065
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,1510 @@
+@@ -0,0 +1,1647 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -73159,6 +73253,7 @@ index 00000000..2ef6dd41
 +import android.os.SystemProperties;
 +import android.os.UserHandle;
 +import android.provider.Settings;
++import android.text.TextUtils;
 +import android.text.format.Formatter;
 +import android.util.DisplayMetrics;
 +import android.util.TypedValue;
@@ -73196,6 +73291,9 @@ index 00000000..2ef6dd41
 +            "com.android.systemui.ridi.ACTION_SHOW_TOP_BAR";
 +    public static final String ACTION_SHOW_EINK_CENTER =
 +            "com.android.systemui.ridi.ACTION_SHOW_EINK_CENTER";
++    public static final String ACTION_SHOW_FRONTLIGHT =
++            "com.android.systemui.ridi.ACTION_SHOW_FRONTLIGHT";
++    public static final String EXTRA_ANCHOR_BOTTOM = "anchor_bottom";
 +
 +    private static final String SETTINGS_PACKAGE = "com.android.settings";
 +    private static final String QUICK_ACTION_RECEIVER =
@@ -73275,6 +73373,10 @@ index 00000000..2ef6dd41
 +            } else if (ACTION_SHOW_EINK_CENTER.equals(action)) {
 +                dismissImmediate();
 +                showEinkCenter();
++            } else if (ACTION_SHOW_FRONTLIGHT.equals(action)) {
++                final boolean anchorBottom = intent.getBooleanExtra(EXTRA_ANCHOR_BOTTOM, false);
++                dismissImmediate();
++                showFrontlightOverlay(anchorBottom);
 +            } else if (Intent.ACTION_SCREEN_OFF.equals(action)
 +                    || Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)) {
 +                dismissImmediate();
@@ -73324,6 +73426,7 @@ index 00000000..2ef6dd41
 +
 +        final IntentFilter showFilter = new IntentFilter(ACTION_SHOW_TOP_BAR);
 +        showFilter.addAction(ACTION_SHOW_EINK_CENTER);
++        showFilter.addAction(ACTION_SHOW_FRONTLIGHT);
 +        showFilter.addAction(Intent.ACTION_SCREEN_OFF);
 +        showFilter.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
 +        mContext.registerReceiverAsUser(
@@ -73546,12 +73649,11 @@ index 00000000..2ef6dd41
 +        switch (button) {
 +            case BTN_FRONTLIGHT:
 +                dismissImmediate();
-+                showFrontlightOverlay();
++                showFrontlightOverlay(false);
 +                break;
 +            case BTN_WAVEFORM:
 +                dismissImmediate();
 +                sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
-+                Toast.makeText(mContext, "전체 새로고침", Toast.LENGTH_SHORT).show();
 +                break;
 +            case BTN_WIFI:
 +                dismissImmediate();
@@ -73899,7 +74001,7 @@ index 00000000..2ef6dd41
 +        mActiveDialog = null;
 +    }
 +
-+    private void showFrontlightOverlay() {
++    private void showFrontlightOverlay(boolean anchorBottom) {
 +        dismissActiveDialog();
 +        final ReaderFrontlightController.State initial = ReaderFrontlightController.state(mContext);
 +        final int[] briHolder = {initial.brightness};
@@ -73907,8 +74009,12 @@ index 00000000..2ef6dd41
 +        final int[] colHolder = {initial.color};
 +        final int maxCol = initial.maxColor;
 +        final float d = mContext.getResources().getDisplayMetrics().density;
++        final int p4 = Math.round(4f * d);
++        final int p6 = Math.round(6f * d);
 +        final int p8 = Math.round(8f * d);
 +        final int p12 = Math.round(12f * d);
++        final int p14 = Math.round(14f * d);
++        final int radius = Math.round(6f * d);
 +
 +        final Dialog dialog = new Dialog(
 +                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog);
@@ -73917,47 +74023,96 @@ index 00000000..2ef6dd41
 +        final LinearLayout root = new LinearLayout(mContext);
 +        root.setOrientation(LinearLayout.VERTICAL);
 +        root.setBackgroundColor(Color.WHITE);
-+        root.setPadding(p12, p8, p12, p12);
++        root.setPadding(p14, p8, p14, p12);
 +
++        // Header row: title + compact inline status pill + [닫기]
 +        final LinearLayout header = new LinearLayout(mContext);
 +        header.setOrientation(LinearLayout.HORIZONTAL);
 +        header.setGravity(Gravity.CENTER_VERTICAL);
 +        header.setPadding(0, 0, 0, p8);
 +
++        final LinearLayout titleWrap = new LinearLayout(mContext);
++        titleWrap.setOrientation(LinearLayout.HORIZONTAL);
++        titleWrap.setGravity(Gravity.CENTER_VERTICAL);
++
 +        final TextView title = new TextView(mContext);
-+        title.setText("프론트라이트 조절");
++        title.setText("프론트라이트");
 +        title.setTextColor(Color.BLACK);
-+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
++        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
 +        title.setTypeface(Typeface.DEFAULT_BOLD);
-+        header.addView(title, new LinearLayout.LayoutParams(
++        titleWrap.addView(title);
++
++        final TextView statusPill = new TextView(mContext);
++        statusPill.setTextColor(0xFF333333);
++        statusPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        statusPill.setTypeface(Typeface.DEFAULT_BOLD);
++        statusPill.setPadding(p8, Math.round(3f * d), p8, Math.round(3f * d));
++        final GradientDrawable pillBg = new GradientDrawable();
++        pillBg.setColor(0xFFF3F3F3);
++        pillBg.setCornerRadius(radius);
++        pillBg.setStroke(Math.max(1, Math.round(d)), 0xFFBBBBBB);
++        statusPill.setBackground(pillBg);
++        final LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        pillLp.setMarginStart(p8);
++        titleWrap.addView(statusPill, pillLp);
++        header.addView(titleWrap, new LinearLayout.LayoutParams(
 +                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +
 +        final TextView closeBtn = makeOverlayBtn(d, "닫기", false);
++        closeBtn.setMinHeight(Math.round(30f * d));
++        closeBtn.setPadding(Math.round(10f * d), p4, Math.round(10f * d), p4);
 +        closeBtn.setOnClickListener(v -> dialog.dismiss());
 +        header.addView(closeBtn);
 +        root.addView(header);
 +
-+        final TextView briLabel = new TextView(mContext);
-+        briLabel.setTextColor(Color.BLACK);
-+        briLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+        briLabel.setTypeface(Typeface.DEFAULT_BOLD);
-+        root.addView(briLabel);
++        // Row 1: Inline 1-tap presets
++        final String[] presetLabels = {"끄기", "독서", "야간", "주간"};
++        final int[] presetBriPct = {0, 35, 15, 75};
++        final int[] presetColPct = {-1, 40, 75, 20};
++        final TextView[] presetBtns = new TextView[presetLabels.length];
++        final LinearLayout presetRow = new LinearLayout(mContext);
++        presetRow.setOrientation(LinearLayout.HORIZONTAL);
++        presetRow.setGravity(Gravity.CENTER_VERTICAL);
++        presetRow.setPadding(0, 0, 0, p8);
++        presetRow.addView(makeOverlayInlineLabel(d, "프리셋"));
 +
++        final LinearLayout presetGroup = new LinearLayout(mContext);
++        presetGroup.setOrientation(LinearLayout.HORIZONTAL);
++
++        // Row 2: Brightness inline row
 +        final int[] briPctSteps = {0, 20, 40, 60, 80, 100};
 +        final TextView[] briBtns = new TextView[briPctSteps.length];
-+        final LinearLayout briRow = new LinearLayout(mContext);
-+        briRow.setOrientation(LinearLayout.HORIZONTAL);
-+        briRow.setGravity(Gravity.CENTER_VERTICAL);
-+        briRow.setPadding(0, Math.round(4f * d), 0, p8);
 +
-+        final TextView colLabel = maxCol > 0 ? new TextView(mContext) : null;
++        // Row 3: Color temperature inline row
 +        final int[] colPctSteps = {0, 25, 50, 75, 100};
++        final String[] colStepLabels = {"차갑게", "25%", "50%", "75%", "따뜻하게"};
 +        final TextView[] colBtns = new TextView[colPctSteps.length];
 +        final TextView toggleBtn = makeOverlayBtn(d, "", false);
 +
 +        final Runnable refreshLightUi = () -> {
 +            final int bPct = Math.round(briHolder[0] * 100f / maxBri);
-+            briLabel.setText("밝기: " + bPct + "% (" + briHolder[0] + "/" + maxBri + ")");
++            final int cPct = maxCol > 0 ? Math.round(colHolder[0] * 100f / maxCol) : 0;
++            if (briHolder[0] <= 0) {
++                statusPill.setText("꺼짐");
++            } else if (maxCol > 0) {
++                statusPill.setText("밝기 " + bPct + "% · 색온도 " + cPct + "%");
++            } else {
++                statusPill.setText("밝기 " + bPct + "%");
++            }
++
++            for (int i = 0; i < presetBtns.length; i++) {
++                final boolean matched;
++                if (presetBriPct[i] == 0) {
++                    matched = briHolder[0] <= 0;
++                } else {
++                    matched = briHolder[0] > 0
++                            && Math.abs(bPct - presetBriPct[i]) <= 5
++                            && (maxCol <= 0 || Math.abs(cPct - presetColPct[i]) <= 12);
++                }
++                styleOverlayBtn(d, presetBtns[i], matched);
++            }
++
 +            int nearestB = 0;
 +            int minBDiff = 999;
 +            for (int i = 0; i < briPctSteps.length; i++) {
@@ -73971,9 +74126,8 @@ index 00000000..2ef6dd41
 +                styleOverlayBtn(d, briBtns[i], i == nearestB);
 +            }
 +            toggleBtn.setText(briHolder[0] > 0 ? "조명 끄기" : "조명 켜기");
-+            if (colLabel != null) {
-+                final int cPct = Math.round(colHolder[0] * 100f / maxCol);
-+                colLabel.setText("색온도 (차가움 ↔ 따뜻함): " + cPct + "%");
++
++            if (maxCol > 0) {
 +                int nearestC = 0;
 +                int minCDiff = 999;
 +                for (int i = 0; i < colPctSteps.length; i++) {
@@ -73990,6 +74144,39 @@ index 00000000..2ef6dd41
 +            ReaderEinkRefresh.invalidate(root);
 +        };
 +
++        for (int i = 0; i < presetLabels.length; i++) {
++            final int pIdx = i;
++            final TextView btn = makeOverlayBtn(d, presetLabels[i], false);
++            btn.setOnClickListener(v -> {
++                final int targetBri = Math.round((presetBriPct[pIdx] / 100f) * maxBri);
++                final ReaderFrontlightController.State sb =
++                        ReaderFrontlightController.setBrightness(mContext, targetBri);
++                briHolder[0] = sb.success ? sb.brightness : targetBri;
++                if (maxCol > 0 && presetColPct[pIdx] >= 0) {
++                    final int targetCol = Math.round((presetColPct[pIdx] / 100f) * maxCol);
++                    final ReaderFrontlightController.State sc =
++                            ReaderFrontlightController.setColor(mContext, targetCol);
++                    colHolder[0] = sc.success ? sc.color : targetCol;
++                }
++                refreshLightUi.run();
++            });
++            presetBtns[i] = btn;
++            presetGroup.addView(btn, overlayWeightedLp(d, 1f, i < presetLabels.length - 1 ? p4 : 0));
++        }
++        presetRow.addView(presetGroup, overlayWeightedLp(d, 1f, 0));
++        root.addView(presetRow);
++
++        // Brightness inline row
++        final LinearLayout briRow = new LinearLayout(mContext);
++        briRow.setOrientation(LinearLayout.HORIZONTAL);
++        briRow.setGravity(Gravity.CENTER_VERTICAL);
++        briRow.setPadding(0, 0, 0, p8);
++        briRow.addView(makeOverlayInlineLabel(d, "밝기"));
++
++        final LinearLayout briGroup = new LinearLayout(mContext);
++        briGroup.setOrientation(LinearLayout.HORIZONTAL);
++        briGroup.setGravity(Gravity.CENTER_VERTICAL);
++
 +        final TextView bMinus = makeOverlayBtn(d, "-", false);
 +        bMinus.setOnClickListener(v -> {
 +            final int step = Math.max(1, maxBri / 20);
@@ -73999,11 +74186,12 @@ index 00000000..2ef6dd41
 +            briHolder[0] = s.success ? s.brightness : next;
 +            refreshLightUi.run();
 +        });
-+        briRow.addView(bMinus, overlayWeightedLp(d, 0.7f, Math.round(4f * d)));
++        briGroup.addView(bMinus, overlayWeightedLp(d, 0.7f, p4));
 +
 +        for (int i = 0; i < briPctSteps.length; i++) {
 +            final int targetBri = Math.round((briPctSteps[i] / 100f) * maxBri);
 +            final TextView btn = makeOverlayBtn(d, briPctSteps[i] + "%", false);
++            btn.setPadding(Math.round(2f * d), p4, Math.round(2f * d), p4);
 +            btn.setOnClickListener(v -> {
 +                final ReaderFrontlightController.State s =
 +                        ReaderFrontlightController.setBrightness(mContext, targetBri);
@@ -74011,7 +74199,7 @@ index 00000000..2ef6dd41
 +                refreshLightUi.run();
 +            });
 +            briBtns[i] = btn;
-+            briRow.addView(btn, overlayWeightedLp(d, 1f, Math.round(4f * d)));
++            briGroup.addView(btn, overlayWeightedLp(d, 1f, p4));
 +        }
 +
 +        final TextView bPlus = makeOverlayBtn(d, "+", false);
@@ -74023,19 +74211,20 @@ index 00000000..2ef6dd41
 +            briHolder[0] = s.success ? s.brightness : next;
 +            refreshLightUi.run();
 +        });
-+        briRow.addView(bPlus, overlayWeightedLp(d, 0.7f, 0));
++        briGroup.addView(bPlus, overlayWeightedLp(d, 0.7f, 0));
++        briRow.addView(briGroup, overlayWeightedLp(d, 1f, 0));
 +        root.addView(briRow);
 +
-+        if (colLabel != null && maxCol > 0) {
-+            colLabel.setTextColor(Color.BLACK);
-+            colLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+            colLabel.setTypeface(Typeface.DEFAULT_BOLD);
-+            root.addView(colLabel);
-+
++        if (maxCol > 0) {
 +            final LinearLayout colRow = new LinearLayout(mContext);
 +            colRow.setOrientation(LinearLayout.HORIZONTAL);
 +            colRow.setGravity(Gravity.CENTER_VERTICAL);
-+            colRow.setPadding(0, Math.round(4f * d), 0, p8);
++            colRow.setPadding(0, 0, 0, p8);
++            colRow.addView(makeOverlayInlineLabel(d, "색온도"));
++
++            final LinearLayout colGroup = new LinearLayout(mContext);
++            colGroup.setOrientation(LinearLayout.HORIZONTAL);
++            colGroup.setGravity(Gravity.CENTER_VERTICAL);
 +
 +            final TextView cMinus = makeOverlayBtn(d, "-", false);
 +            cMinus.setOnClickListener(v -> {
@@ -74045,11 +74234,12 @@ index 00000000..2ef6dd41
 +                colHolder[0] = s.success ? s.color : next;
 +                refreshLightUi.run();
 +            });
-+            colRow.addView(cMinus, overlayWeightedLp(d, 0.7f, Math.round(4f * d)));
++            colGroup.addView(cMinus, overlayWeightedLp(d, 0.7f, p4));
 +
 +            for (int i = 0; i < colPctSteps.length; i++) {
 +                final int targetCol = Math.round((colPctSteps[i] / 100f) * maxCol);
-+                final TextView btn = makeOverlayBtn(d, colPctSteps[i] + "%", false);
++                final TextView btn = makeOverlayBtn(d, colStepLabels[i], false);
++                btn.setPadding(Math.round(2f * d), p4, Math.round(2f * d), p4);
 +                btn.setOnClickListener(v -> {
 +                    final ReaderFrontlightController.State s =
 +                            ReaderFrontlightController.setColor(mContext, targetCol);
@@ -74057,7 +74247,7 @@ index 00000000..2ef6dd41
 +                    refreshLightUi.run();
 +                });
 +                colBtns[i] = btn;
-+                colRow.addView(btn, overlayWeightedLp(d, 1f, Math.round(4f * d)));
++                colGroup.addView(btn, overlayWeightedLp(d, 1f, p4));
 +            }
 +
 +            final TextView cPlus = makeOverlayBtn(d, "+", false);
@@ -74068,32 +74258,44 @@ index 00000000..2ef6dd41
 +                colHolder[0] = s.success ? s.color : next;
 +                refreshLightUi.run();
 +            });
-+            colRow.addView(cPlus, overlayWeightedLp(d, 0.7f, 0));
++            colGroup.addView(cPlus, overlayWeightedLp(d, 0.7f, 0));
++            colRow.addView(colGroup, overlayWeightedLp(d, 1f, 0));
 +            root.addView(colRow);
 +        }
 +
 +        final LinearLayout footer = new LinearLayout(mContext);
 +        footer.setOrientation(LinearLayout.HORIZONTAL);
++        footer.setGravity(Gravity.CENTER_VERTICAL);
 +        toggleBtn.setOnClickListener(v -> {
-+            sendSettingsQuickAction(ACTION_TOGGLE_FRONTLIGHT, null, -1);
-+            briHolder[0] = briHolder[0] > 0 ? 0 : Math.min(maxBri, Math.max(5, Math.round(maxBri * 0.3f)));
++            final ReaderFrontlightController.State s =
++                    ReaderFrontlightController.toggle(mContext);
++            if (s.success) {
++                briHolder[0] = s.brightness;
++                colHolder[0] = s.color;
++            }
 +            refreshLightUi.run();
 +        });
-+        footer.addView(toggleBtn, overlayWeightedLp(d, 1f, Math.round(6f * d)));
++        footer.addView(toggleBtn, overlayFooterLp(d, 1f, p6));
 +
 +        final TextView doneBtn = makeOverlayBtn(d, "완료", true);
 +        doneBtn.setOnClickListener(v -> dialog.dismiss());
-+        footer.addView(doneBtn, overlayWeightedLp(d, 0.8f, 0));
++        footer.addView(doneBtn, overlayFooterLp(d, 0.8f, 0));
 +        root.addView(footer);
 +
-+        final View bottomDivider = new View(mContext);
-+        bottomDivider.setBackgroundColor(Color.BLACK);
++        final View hairlineDivider = new View(mContext);
++        hairlineDivider.setBackgroundColor(Color.BLACK);
 +        final LinearLayout wrap = new LinearLayout(mContext);
 +        wrap.setOrientation(LinearLayout.VERTICAL);
 +        wrap.setBackgroundColor(Color.WHITE);
-+        wrap.addView(root);
-+        wrap.addView(bottomDivider, new LinearLayout.LayoutParams(
-+                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, Math.round(2f * d))));
++        final LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, Math.round(2f * d)));
++        if (anchorBottom) {
++            wrap.addView(hairlineDivider, dividerLp);
++            wrap.addView(root);
++        } else {
++            wrap.addView(root);
++            wrap.addView(hairlineDivider, dividerLp);
++        }
 +
 +        dialog.setContentView(wrap);
 +        dialog.setCanceledOnTouchOutside(true);
@@ -74105,7 +74307,8 @@ index 00000000..2ef6dd41
 +            window.setWindowAnimations(0);
 +            window.setDimAmount(0f);
 +            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-+            window.setGravity(Gravity.TOP | Gravity.FILL_HORIZONTAL);
++            window.setGravity((anchorBottom ? Gravity.BOTTOM : Gravity.TOP)
++                    | Gravity.FILL_HORIZONTAL);
 +            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
 +                    ViewGroup.LayoutParams.WRAP_CONTENT);
 +            final GradientDrawable bg = new GradientDrawable();
@@ -74126,12 +74329,29 @@ index 00000000..2ef6dd41
 +        dialog.show();
 +    }
 +
++    private TextView makeOverlayInlineLabel(float d, String text) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setTextColor(0xFF222222);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setGravity(Gravity.CENTER_VERTICAL);
++        tv.setMaxLines(1);
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                Math.round(58f * d), ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMarginEnd(Math.round(4f * d));
++        tv.setLayoutParams(lp);
++        return tv;
++    }
++
 +    private TextView makeOverlayBtn(float d, String text, boolean selected) {
 +        final TextView tv = new TextView(mContext);
 +        tv.setText(text);
 +        tv.setGravity(Gravity.CENTER);
 +        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
 +        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMaxLines(1);
++        tv.setEllipsize(TextUtils.TruncateAt.END);
 +        tv.setMinHeight(Math.round(34f * d));
 +        tv.setPadding(Math.round(6f * d), Math.round(4f * d),
 +                Math.round(6f * d), Math.round(4f * d));
@@ -74141,17 +74361,28 @@ index 00000000..2ef6dd41
 +
 +    private static void styleOverlayBtn(float d, TextView tv, boolean selected) {
 +        final GradientDrawable gd = new GradientDrawable();
-+        gd.setCornerRadius(Math.round(3f * d));
-+        gd.setStroke(Math.max(1, Math.round(d)), Color.BLACK);
++        gd.setCornerRadius(Math.round(6f * d));
++        gd.setStroke(selected
++                ? Math.max(1, Math.round(d))
++                : Math.max(2, Math.round(1.5f * d)),
++                selected ? Color.BLACK : 0xFF222222);
 +        gd.setColor(selected ? Color.BLACK : Color.WHITE);
 +        tv.setBackground(gd);
-+        tv.setTextColor(selected ? Color.WHITE : Color.BLACK);
++        tv.setTextColor(selected ? Color.WHITE : 0xFF111111);
 +    }
 +
 +    private static LinearLayout.LayoutParams overlayWeightedLp(
 +            float d, float weight, int marginEndPx) {
 +        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
 +                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private static LinearLayout.LayoutParams overlayFooterLp(
++            float d, float weight, int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, Math.round(40f * d), weight);
 +        lp.setMarginEnd(marginEndPx);
 +        return lp;
 +    }
@@ -74982,7 +75213,7 @@ index b587a16..fb89307 100644
  
  EGL_ENTRY(EGLuint64NV, eglGetSystemTimeFrequencyNV, void)
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..a2f3bee 100644
+index d574348..66df510 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -46,6 +46,7 @@
@@ -75036,7 +75267,7 @@ index d574348..a2f3bee 100644
  
          <receiver android:name=".ridi.RidiFrontlightBootReceiver"
                  android:exported="true">
-@@ -169,6 +193,21 @@
+@@ -169,6 +193,22 @@
              </intent-filter>
          </receiver>
  
@@ -75050,6 +75281,7 @@ index d574348..a2f3bee 100644
 +                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_EINK_PROFILE" />
 +                <action android:name="com.android.settings.ridi.ACTION_OPEN_EINK_CENTER" />
++                <action android:name="com.android.settings.ridi.ACTION_OPEN_FRONTLIGHT" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_DELAY" />
 +                <action android:name="com.android.settings.ridi.ACTION_RESTART_APP" />
 +            </intent-filter>
@@ -76905,8 +77137,54 @@ index 91809a1..3c791fd 100644
              }
              rowView.setOnClickListener(row.action == null ? null : v -> row.action.run());
              // setOnClickListener(null) also sets clickable; apply the row policy last.
+diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiFrontlightProvider.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiFrontlightProvider.java
+index 971b286..58bfd29 100644
+--- a/packages/apps/Settings/src/com/android/settings/ridi/RidiFrontlightProvider.java
++++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiFrontlightProvider.java
+@@ -6,10 +6,12 @@
+ package com.android.settings.ridi;
+ 
+ import android.content.ContentProvider;
++import android.content.ContentResolver;
+ import android.content.ContentValues;
+ import android.database.Cursor;
+ import android.net.Uri;
+ import android.os.Bundle;
++import android.provider.Settings;
+ 
+ /**
+  * Narrow privileged bridge used by platform SystemUI.
+@@ -23,6 +25,9 @@ public final class RidiFrontlightProvider extends ContentProvider {
+     public static final String METHOD_GET_STATE = "get_state";
+     public static final String METHOD_SET_BRIGHTNESS = "set_brightness";
+     public static final String METHOD_SET_COLOR = "set_color";
++    public static final String METHOD_TOGGLE = "toggle";
++
++    private static final String SETTING_LAST_ON = "ridi_frontlight_last_on";
+ 
+     public static final String KEY_VALUE = "value";
+     public static final String KEY_SUCCESS = "success";
+@@ -46,6 +51,18 @@ public final class RidiFrontlightProvider extends ContentProvider {
+         } else if (METHOD_SET_COLOR.equals(method)) {
+             success = RidiFrontlightController.setColor(
+                     getContext().getContentResolver(), value);
++        } else if (METHOD_TOGGLE.equals(method)) {
++            final ContentResolver cr = getContext().getContentResolver();
++            final int current = RidiFrontlightController.getBrightness();
++            if (current > 0) {
++                Settings.System.putInt(cr, SETTING_LAST_ON, current);
++                success = RidiFrontlightController.setBrightness(cr, 0);
++            } else {
++                final int max = RidiFrontlightController.getMaxBrightness();
++                final int saved = Settings.System.getInt(cr, SETTING_LAST_ON, 30);
++                final int restore = Math.max(Math.min(5, max), Math.min(max, saved));
++                success = RidiFrontlightController.setBrightness(cr, restore);
++            }
+         } else if (!METHOD_GET_STATE.equals(method)) {
+             throw new IllegalArgumentException("Unknown method: " + method);
+         }
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..f84a740 100644
+index 6d48c45..d340efd 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -6,40 +6,158 @@
@@ -77080,7 +77358,7 @@ index 6d48c45..f84a740 100644
          mTabs = new TextView[] {
                  findViewById(R.id.tab_display),
                  findViewById(R.id.tab_network),
-@@ -61,24 +184,200 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -61,24 +184,201 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -77187,6 +77465,7 @@ index 6d48c45..f84a740 100644
 +                RidiQuickActionReceiver.SETTING_EINK_APP_PROFILES,
 +                RidiQuickActionReceiver.SETTING_AUTO_REFRESH_DELAY,
 +                "ridi_frontlight_level",
++                "ridi_frontlight_color",
 +                "ridi_cpu_profile"
 +        };
 +        for (String key : keys) {
@@ -77282,7 +77561,7 @@ index 6d48c45..f84a740 100644
          for (int i = 0; i < mTabs.length; i++) {
              mTabs[i].setBackgroundResource(i == tab
                      ? R.drawable.ridi_tab_selected : android.R.color.white);
-@@ -89,24 +388,29 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -89,24 +389,29 @@ public class RidiReaderSettingsActivity extends Activity {
          } else {
              mAdapter.replace(itemsForTab(tab));
          }
@@ -77317,7 +77596,7 @@ index 6d48c45..f84a740 100644
                                  "켜져 있었을 때만 화면을 켜면 다시 켜기",
                                  Settings.System.getInt(getContentResolver(),
                                          "ridi_wifi_off_during_sleep", 1) != 0, () -> {
-@@ -116,7 +420,8 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -116,7 +421,8 @@ public class RidiReaderSettingsActivity extends Activity {
                                              "ridi_wifi_off_during_sleep", enabled == 0 ? 1 : 0);
                                      showTab(TAB_NETWORK);
                                  }),
@@ -77327,7 +77606,7 @@ index 6d48c45..f84a740 100644
                                  timeFormatSummary(), is24HourFormat(),
                                  this::toggleTimeFormat),
                          item(R.drawable.ridi_icon_date, "날짜 및 시간",
-@@ -125,9 +430,17 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -125,9 +431,17 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_APPS:
                  return new Item[] {
@@ -77345,7 +77624,7 @@ index 6d48c45..f84a740 100644
                          item(R.drawable.ridi_icon_storage, "저장소",
                                  "내부 저장소와 SD 카드",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_STORAGE)),
-@@ -137,54 +450,93 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -137,54 +451,97 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_DEVICE:
                  return new Item[] {
@@ -77393,8 +77672,12 @@ index 6d48c45..f84a740 100644
 +                        headerItem("조명 · 화면"),
                          item(R.drawable.ridi_icon_frontlight, "프론트라이트",
                                  frontlightSummary(),
-                                 () -> startActivity(new Intent(this,
-                                         RidiFrontlightActivity.class))),
++                                () -> {
++                                    final Intent intent = new Intent(
++                                            "com.android.systemui.ridi.ACTION_SHOW_FRONTLIGHT");
++                                    intent.putExtra("anchor_bottom", true);
++                                    sendBroadcast(intent);
++                                }),
 +                        switchItem(R.drawable.ridi_icon_edge_swipe, "가장자리 조명 조절",
 +                                "좌측 모서리=밝기 · 우측 모서리=색온도 드래그",
 +                                isEdgeSwipeEnabled(), this::toggleEdgeSwipe),
@@ -77425,7 +77708,8 @@ index 6d48c45..f84a740 100644
 +                        headerItem("슬립 · 화면 꺼짐"),
 +                        item(R.drawable.ridi_icon_sleepscreen, "슬립 화면",
 +                                screensaverSummary(),
-+                                () -> startActivity(new Intent(this,
+                                 () -> startActivity(new Intent(this,
+-                                        RidiFrontlightActivity.class))),
 +                                        RidiScreensaverSettingsActivity.class))),
                          item(R.drawable.ridi_icon_sleep, "화면 꺼짐 시간",
                                  screenTimeoutSummary(),
@@ -77460,7 +77744,28 @@ index 6d48c45..f84a740 100644
                  };
          }
      }
-@@ -283,7 +635,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -213,8 +570,18 @@ public class RidiReaderSettingsActivity extends Activity {
+     }
+ 
+     private String frontlightSummary() {
+-        return "밝기 " + RidiFrontlightController.getBrightness()
+-                + " · 색온도 " + RidiFrontlightController.getColor();
++        final int bri = RidiFrontlightController.getBrightness();
++        final int maxBri = RidiFrontlightController.getMaxBrightness();
++        final int bPct = Math.round(bri * 100f / maxBri);
++        if (bri <= 0) {
++            return "꺼짐";
++        }
++        final int maxCol = RidiFrontlightController.getMaxColor();
++        if (maxCol > 0) {
++            final int cPct = Math.round(RidiFrontlightController.getColor() * 100f / maxCol);
++            return "밝기 " + bPct + "% · 색온도 " + cPct + "%";
++        }
++        return "밝기 " + bPct + "%";
+     }
+ 
+     /**
+@@ -283,7 +650,7 @@ public class RidiReaderSettingsActivity extends Activity {
                  checked = i;
              }
          }
@@ -77469,7 +77774,7 @@ index 6d48c45..f84a740 100644
                  .setTitle("슬립 모드 타이머")
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      Settings.System.putInt(getContentResolver(),
-@@ -292,8 +644,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -292,8 +659,7 @@ public class RidiReaderSettingsActivity extends Activity {
                      dialog.dismiss();
                      showTab(TAB_DISPLAY);
                  })
@@ -77479,7 +77784,7 @@ index 6d48c45..f84a740 100644
      }
  
      private void pickNavBarTimeout() {
-@@ -310,15 +661,14 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -310,15 +676,14 @@ public class RidiReaderSettingsActivity extends Activity {
                  break;
              }
          }
@@ -77498,7 +77803,7 @@ index 6d48c45..f84a740 100644
      }
  
      /**
-@@ -375,8 +725,985 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,8 +740,987 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -77647,7 +77952,9 @@ index 6d48c45..f84a740 100644
 +
 +    private String highContrastBoldnessSummary() {
 +        final String level = HIGH_CONTRAST_BOLDNESS_LABELS[getHighContrastBoldness()];
-+        return isHighTextContrastEnabled() ? level : level + " (고대비 켜기 시 적용)";
++        return isHighTextContrastEnabled()
++                ? level + " (전역 기본값 · 앱별은 E-Ink Center)"
++                : level + " (고대비 켜기 시 전역 적용)";
 +    }
 +
 +    private void pickHighContrastBoldness() {
@@ -78485,7 +78792,7 @@ index 6d48c45..f84a740 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1712,791 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1729,790 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -78904,7 +79211,6 @@ index 6d48c45..f84a740 100644
 +
 +    private Item[] refreshSettingsItems() {
 +        return new Item[] {
-+                headerItem("E-Ink 설정"),
 +                item(R.drawable.ridi_icon_waveform, "E-Ink Center 열기",
 +                        einkCenterSummary(), this::openEinkCenter),
 +                item(R.drawable.ridi_icon_applications, "앱별 E-Ink 프로필 관리",
@@ -79007,8 +79313,7 @@ index 6d48c45..f84a740 100644
 +                                        Toast.LENGTH_SHORT).show();
 +                            })
 +                            .setNegativeButton(android.R.string.cancel, null));
-                 })
--                .show();
++                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -79265,7 +79570,8 @@ index 6d48c45..f84a740 100644
 +                            which == 1 ? 1 : 0);
 +                    dialog.dismiss();
 +                    showButtonSettings();
-+                })
+                 })
+-                .show();
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -79278,7 +79584,7 @@ index 6d48c45..f84a740 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2504,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2520,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -79291,7 +79597,7 @@ index 6d48c45..f84a740 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2532,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2548,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
@@ -81782,10 +82088,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..bc05fc1
+index 0000000..a8df655
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,373 @@
+@@ -0,0 +1,380 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -81829,6 +82135,8 @@ index 0000000..bc05fc1
 +            "com.android.settings.ridi.ACTION_SET_EINK_PROFILE";
 +    public static final String ACTION_OPEN_EINK_CENTER =
 +            "com.android.settings.ridi.ACTION_OPEN_EINK_CENTER";
++    public static final String ACTION_OPEN_FRONTLIGHT =
++            "com.android.settings.ridi.ACTION_OPEN_FRONTLIGHT";
 +    public static final String ACTION_SET_REFRESH_DELAY =
 +            "com.android.settings.ridi.ACTION_SET_REFRESH_DELAY";
 +    public static final String ACTION_RESTART_APP =
@@ -81944,6 +82252,11 @@ index 0000000..bc05fc1
 +            handleSetEinkProfile(cr, intent);
 +        } else if (ACTION_OPEN_EINK_CENTER.equals(action)) {
 +            final Intent show = new Intent("com.android.systemui.ridi.ACTION_SHOW_EINK_CENTER");
++            show.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++            context.sendBroadcast(show);
++        } else if (ACTION_OPEN_FRONTLIGHT.equals(action)) {
++            final Intent show = new Intent("com.android.systemui.ridi.ACTION_SHOW_FRONTLIGHT");
++            show.putExtra("anchor_bottom", intent.getBooleanExtra("anchor_bottom", false));
 +            show.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
 +            context.sendBroadcast(show);
 +        } else if (ACTION_SET_REFRESH_DELAY.equals(action)) {
