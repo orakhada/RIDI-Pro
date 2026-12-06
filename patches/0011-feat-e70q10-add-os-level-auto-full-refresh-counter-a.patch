@@ -74,10 +74,23 @@ index e33a4d7..f04d06b 100644
 +touch.pressure.calibration = none
 +touch.filter.level = 0
 diff --git a/device/ridi/e70q10/e70q10-eink-settings.sh b/device/ridi/e70q10/e70q10-eink-settings.sh
-index 68b2739..51ce346 100755
+index 68b2739..5dc9bca 100755
 --- a/device/ridi/e70q10/e70q10-eink-settings.sh
 +++ b/device/ridi/e70q10/e70q10-eink-settings.sh
-@@ -10,3 +10,8 @@
+@@ -5,8 +5,19 @@
+ /system/bin/settings put global window_animation_scale 0
+ /system/bin/settings put global transition_animation_scale 0
+ /system/bin/settings put global animator_duration_scale 0
+-/system/bin/settings put system accelerometer_rotation 0
+-/system/bin/settings put system user_rotation 0
++accel="$(/system/bin/settings get system accelerometer_rotation 2>/dev/null)"
++if [ -z "$accel" ] || [ "$accel" = "null" ]; then
++    /system/bin/settings put system accelerometer_rotation 0
++fi
++urot="$(/system/bin/settings get system user_rotation 2>/dev/null)"
++if [ -z "$urot" ] || [ "$urot" = "null" ]; then
++    /system/bin/settings put system user_rotation 0
++fi
  /system/bin/settings put system haptic_feedback_enabled 0
  /system/bin/settings put system sound_effects_enabled 0
  /system/bin/settings put system lockscreen_sounds_enabled 0
@@ -70040,7 +70053,7 @@ index 679cb502..82cecb9f 100644
                      bounds.mRight, bounds.mBottom, totalAdvance);
          } else {
 diff --git a/frameworks/base/packages/SystemUI/AndroidManifest.xml b/frameworks/base/packages/SystemUI/AndroidManifest.xml
-index 00b10217..a3fd2370 100644
+index 00b10217..e7c9a605 100644
 --- a/frameworks/base/packages/SystemUI/AndroidManifest.xml
 +++ b/frameworks/base/packages/SystemUI/AndroidManifest.xml
 @@ -83,6 +83,7 @@
@@ -70051,6 +70064,15 @@ index 00b10217..a3fd2370 100644
      <uses-permission android:name="android.permission.STOP_APP_SWITCHES" />
      <uses-permission android:name="android.permission.SET_SCREEN_COMPATIBILITY" />
      <uses-permission android:name="android.permission.START_ANY_ACTIVITY" />
+@@ -259,7 +260,7 @@
+             android:label="@string/ridi_running_apps_title"
+             android:launchMode="singleTask"
+             android:excludeFromRecents="true"
+-            android:screenOrientation="portrait"
++            android:screenOrientation="behind"
+             android:theme="@style/Theme.SystemUI.ReaderPanel"
+             android:exported="false" />
+ 
 diff --git a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml
 index f0d6b1e8..6f323672 100644
 --- a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_quick_panel.xml
