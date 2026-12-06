@@ -20,10 +20,10 @@ index 6ea4fcb..9ad3b64 100644
  	for dtsplat in $(TARGET_BOARD_DTS_CONFIG); do \
  		DTS_PLATFORM=`echo $$dtsplat | cut -d':' -f1`; \
 diff --git a/device/fsl/common/kernel-headers/linux/mxcfb.h b/device/fsl/common/kernel-headers/linux/mxcfb.h
-index bf992bd..7d918f0 100644
+index bf992bd..151da69 100644
 --- a/device/fsl/common/kernel-headers/linux/mxcfb.h
 +++ b/device/fsl/common/kernel-headers/linux/mxcfb.h
-@@ -214,9 +214,19 @@ struct mxcfb_buffer {
+@@ -214,9 +214,26 @@ struct mxcfb_buffer {
  /* WARNING: DO NOT EDIT, AUTO-GENERATED CODE - SEE TOP FOR INSTRUCTIONS */
  #define MXCFB_DISABLE_EPDC_ACCESS _IO('F', 0x35)
  #define MXCFB_ENABLE_EPDC_ACCESS _IO('F', 0x36)
@@ -40,6 +40,13 @@ index bf992bd..7d918f0 100644
 +#define MXCFB_E70Q10_SET_SOURCE_MODE _IOW('F', 0x3b, __u32)
 +#define MXCFB_E70Q10_GET_SOURCE_FENCE \
 +    _IOWR('F', 0x3c, struct mxcfb_e70q10_source_fence)
++
++struct mxcfb_e70q10_lut {
++    __u8 lut[256];
++};
++
++#define MXCFB_E70Q10_SET_LUT \
++    _IOW('F', 0x3d, struct mxcfb_e70q10_lut)
  #define MXCFB_UPDATE_SCREEN _IOW('F', 0x100, struct mxcfb_buffer)
  #endif
  /* WARNING: DO NOT EDIT, AUTO-GENERATED CODE - SEE TOP FOR INSTRUCTIONS */
@@ -69919,7 +69926,7 @@ index c4b56c33..c7347d9f 100644
          } catch (RuntimeException e) {
              Log.w(TAG, "Didn't create default family (most likely, non-Minikin build)", e);
 diff --git a/frameworks/base/libs/hwui/hwui/Canvas.cpp b/frameworks/base/libs/hwui/hwui/Canvas.cpp
-index 679cb502..f4bf867a 100644
+index 679cb502..82cecb9f 100644
 --- a/frameworks/base/libs/hwui/hwui/Canvas.cpp
 +++ b/frameworks/base/libs/hwui/hwui/Canvas.cpp
 @@ -25,6 +25,7 @@
@@ -69930,12 +69937,15 @@ index 679cb502..f4bf867a 100644
  
  namespace android {
  
-@@ -68,6 +69,13 @@ void Canvas::drawTextDecorations(float x, float y, float length, const SkPaint&
+@@ -68,6 +69,16 @@ void Canvas::drawTextDecorations(float x, float y, float length, const SkPaint&
      }
  }
  
 +static int getHighContrastBoldness() {
-+    int val = property_get_int32("persist.ridi.epd.text_boldness", 1);
++    int val = property_get_int32("sys.ridi.epd.text_boldness", -1);
++    if (val < 0) {
++        val = property_get_int32("persist.ridi.epd.text_boldness", 1);
++    }
 +    if (val < 0) return 0;
 +    if (val > 3) return 3;
 +    return val;
@@ -69944,7 +69954,7 @@ index 679cb502..f4bf867a 100644
  static void simplifyPaint(int color, SkPaint* paint) {
      paint->setColor(color);
      paint->setShader(nullptr);
-@@ -112,22 +120,55 @@ public:
+@@ -112,22 +123,55 @@ public:
          size_t glyphCount = end - start;
  
          if (CC_UNLIKELY(canvas->isHighContrastText() && paint.getAlpha() != 0)) {
@@ -71099,10 +71109,45 @@ index 6c3fe915..1d7bf460 100644
                      DEFAULT_BACKGROUND_SETTLE_TIME);
              FGSERVICE_MIN_SHOWN_TIME = mParser.getLong(KEY_FGSERVICE_MIN_SHOWN_TIME,
 diff --git a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java b/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java
-index 99c0e4f7..77112182 100644
+index 99c0e4f7..e3a20471 100644
 --- a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java
 +++ b/frameworks/base/services/core/java/com/android/server/am/ActivityManagerService.java
-@@ -14233,8 +14233,7 @@ public class ActivityManagerService extends IActivityManager.Stub
+@@ -358,6 +358,7 @@ import android.view.Gravity;
+ import android.view.LayoutInflater;
+ import android.view.View;
+ import android.view.WindowManager;
++import com.android.server.ridi.RidiEinkProfileManager;
+ 
+ import com.android.server.job.JobSchedulerInternal;
+ import com.google.android.collect.Lists;
+@@ -6975,6 +6976,8 @@ public class ActivityManagerService extends IActivityManager.Stub
+ 
+             checkTime(startTime, "attachApplicationLocked: immediately before bindApplication");
+             mStackSupervisor.mActivityMetricsLogger.notifyBindApplication(app);
++            final Configuration appConfig = new Configuration(getGlobalConfiguration());
++            RidiEinkProfileManager.applyPerAppDpi(mContext, appInfo.packageName, appConfig);
+             if (app.instr != null) {
+                 thread.bindApplication(processName, appInfo, providers,
+                         app.instr.mClass,
+@@ -6983,7 +6986,7 @@ public class ActivityManagerService extends IActivityManager.Stub
+                         app.instr.mUiAutomationConnection, testMode,
+                         mBinderTransactionTrackingEnabled, enableTrackAllocation,
+                         isRestrictedBackupMode || !normalMode, app.persistent,
+-                        new Configuration(getGlobalConfiguration()), app.compat,
++                        appConfig, app.compat,
+                         getCommonServicesLocked(app.isolated),
+                         mCoreSettingsObserver.getCoreSettingsLocked(),
+                         buildSerial);
+@@ -6992,7 +6995,7 @@ public class ActivityManagerService extends IActivityManager.Stub
+                         null, null, null, testMode,
+                         mBinderTransactionTrackingEnabled, enableTrackAllocation,
+                         isRestrictedBackupMode || !normalMode, app.persistent,
+-                        new Configuration(getGlobalConfiguration()), app.compat,
++                        appConfig, app.compat,
+                         getCommonServicesLocked(app.isolated),
+                         mCoreSettingsObserver.getCoreSettingsLocked(),
+                         buildSerial);
+@@ -14233,8 +14236,7 @@ public class ActivityManagerService extends IActivityManager.Stub
              }
  
              if (!Build.isBuildConsistent()) {
@@ -71112,6 +71157,21 @@ index 99c0e4f7..77112182 100644
              }
  
              long ident = Binder.clearCallingIdentity();
+@@ -20384,9 +20386,12 @@ public class ActivityManagerService extends IActivityManager.Stub
+             ProcessRecord app = mLruProcesses.get(i);
+             try {
+                 if (app.thread != null) {
++                    Configuration appConfig = new Configuration(configCopy);
++                    RidiEinkProfileManager.applyPerAppDpi(mContext,
++                            app.info != null ? app.info.packageName : null, appConfig);
+                     if (DEBUG_CONFIGURATION) Slog.v(TAG_CONFIGURATION, "Sending to proc "
+-                            + app.processName + " new config " + configCopy);
+-                    app.thread.scheduleConfigurationChanged(configCopy);
++                            + app.processName + " new config " + appConfig);
++                    app.thread.scheduleConfigurationChanged(appConfig);
+                 }
+             } catch (Exception e) {
+             }
 diff --git a/frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java b/frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java
 index aaa569c5..7e61f25e 100644
 --- a/frameworks/base/services/core/java/com/android/server/pm/PackageManagerService.java
@@ -71998,12 +72058,776 @@ index d38678b3..5599c77d 100644
      private Press up;
      private Press down;
      private boolean latched;
+diff --git a/frameworks/base/services/core/java/com/android/server/wm/RidiAppRefreshController.java b/frameworks/base/services/core/java/com/android/server/wm/RidiAppRefreshController.java
+index 16aec8b8..347158e2 100644
+--- a/frameworks/base/services/core/java/com/android/server/wm/RidiAppRefreshController.java
++++ b/frameworks/base/services/core/java/com/android/server/wm/RidiAppRefreshController.java
+@@ -24,6 +24,8 @@ import android.util.Slog;
+ import android.view.Display;
+ import android.view.WindowManager;
+ 
++import com.android.server.ridi.RidiEinkProfileManager;
++
+ /** One panel cleanup per foreground package change; no timers or frame counters. */
+ final class RidiAppRefreshController implements Runnable {
+     private static final String TAG = "RidiAppRefresh";
+@@ -56,6 +58,9 @@ final class RidiAppRefreshController implements Runnable {
+             rememberAppLocked(main); // Boot and wake cleanup are owned elsewhere.
+             mBaselineAfterSleep = false;
+             cancelPendingLocked();
++            final String fgPkg = mLastPackage;
++            mService.mH.post(() -> RidiEinkProfileManager.onForegroundPackageChanged(
++                    mService.mContext, fgPkg));
+             return;
+         }
+         if (isLastAppLocked(main)) {
+@@ -119,6 +124,7 @@ final class RidiAppRefreshController implements Runnable {
+     @Override
+     public void run() {
+         final int sequenceAtShow;
++        final String fgPkg;
+         synchronized (mService.mWindowMap) {
+             final WindowState main = readyAppWindowLocked();
+             if (mPendingApp == null || main == null || main.mAppToken != mPendingApp) {
+@@ -128,9 +134,12 @@ final class RidiAppRefreshController implements Runnable {
+             }
+             sequenceAtShow = mPendingSequence;
+             rememberAppLocked(main);
++            fgPkg = mLastPackage;
+             mPendingApp = null;
+         }
+ 
++        RidiEinkProfileManager.onForegroundPackageChanged(mService.mContext, fgPkg);
++
+         // No Binder calls or property writes while holding the WM lock. Reuse
+         // the manual refresh path, which also works for static third-party apps
+         // that neither invalidate Views nor use the RIDI waveform API.
+diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
+new file mode 100644
+index 00000000..a91608ad
+--- /dev/null
++++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
+@@ -0,0 +1,714 @@
++/*
++ * Copyright (C) 2026 E70Q10 Android port
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ */
++package com.android.systemui.ridi;
++
++import android.app.Dialog;
++import android.content.ComponentName;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.graphics.Color;
++import android.graphics.Typeface;
++import android.graphics.drawable.GradientDrawable;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.text.TextUtils;
++import android.util.TypedValue;
++import android.view.Gravity;
++import android.view.View;
++import android.view.ViewGroup;
++import android.view.Window;
++import android.view.WindowManager;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import com.android.systemui.statusbar.phone.SystemUIDialog;
++
++/**
++ * Floating Onyx-style E-Ink Center overlay anchored at the bottom of the screen.
++ * Keeps zero views in memory while dismissed and applies live per-app / global profiles.
++ */
++public final class ReaderEinkCenterDialog {
++    private static final String SETTINGS_PACKAGE = "com.android.settings";
++    private static final String QUICK_ACTION_RECEIVER =
++            "com.android.settings.ridi.RidiQuickActionReceiver";
++    private static final String ACTION_SET_EINK_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_EINK_PROFILE";
++    private static final String ACTION_RESTART_APP =
++            "com.android.settings.ridi.ACTION_RESTART_APP";
++    private static final String ACTION_FULL_REFRESH =
++            "com.android.settings.ridi.ACTION_FULL_REFRESH";
++
++    private static final String SETTING_GLOBAL_PROFILE = "ridi_eink_global_profile";
++    private static final String SETTING_APP_PROFILES = "ridi_eink_app_profiles";
++    private static final String SETTING_AUTO_REFRESH = "ridi_auto_full_refresh_count";
++    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
++
++    private static final String[] MODE_LABELS = {"일반", "Regal", "DU", "A2"};
++    private static final String[] DITHER_LABELS = {"자동", "16계조", "2계조", "흑백"};
++    private static final int[] AUTO_REFRESH_STEPS = {0, 3, 5, 10, 15, 20};
++    private static final int[] ANIM_FILTER_STEPS = {0, 100, 200, 350, 500};
++    private static final int[] TEXT_BOLD_STEPS = {-1, 0, 1, 2, 3};
++    private static final String[] TEXT_BOLD_LABELS = {"기본", "0", "1", "2", "3"};
++    private static final int[] DPI_STEPS = {0, 200, 240, 280, 300, 320, 360};
++
++    private final Context mContext;
++    private Dialog mDialog;
++    private Runnable mOnDismissCallback;
++
++    private String mFgPkg = "";
++    private String mFgLabel = "";
++    private boolean mAppScopeEligible;
++    private boolean mEditingApp;
++    private final int[] mProfile = new int[8];
++    private int mInitialDpi;
++
++    private TextView mScopeAppBtn;
++    private TextView mScopeGlobalBtn;
++    private final TextView[] mModeBtns = new TextView[4];
++    private final TextView[] mDarkBtns = new TextView[6];
++    private final TextView[] mLightBtns = new TextView[6];
++    private final TextView[] mDitherBtns = new TextView[4];
++    private TextView mAutoRefreshVal;
++    private TextView mAnimFilterVal;
++    private TextView mTextBoldVal;
++    private TextView mDpiVal;
++    private TextView mDpiMinusBtn;
++    private TextView mDpiPlusBtn;
++    private TextView mRestartBtn;
++    private LinearLayout mRootLayout;
++
++    public ReaderEinkCenterDialog(Context context) {
++        mContext = context;
++    }
++
++    public boolean isShowing() {
++        return mDialog != null && mDialog.isShowing();
++    }
++
++    public void show(Runnable onDismiss) {
++        dismiss();
++        mOnDismissCallback = onDismiss;
++
++        mFgPkg = SystemProperties.get(PROP_FG_PKG, "").trim();
++        mAppScopeEligible = isPerAppEligible(mFgPkg);
++        mFgLabel = mAppScopeEligible ? resolveAppLabel(mFgPkg) : "시스템/홈";
++        mEditingApp = mAppScopeEligible;
++        loadWorkingProfile();
++        mInitialDpi = mProfile[7];
++
++        final Dialog dialog = new Dialog(
++                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog);
++        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
++        final View content = buildContentView();
++        dialog.setContentView(content);
++        dialog.setCanceledOnTouchOutside(true);
++
++        final Window window = dialog.getWindow();
++        if (window != null) {
++            window.setType(WindowManager.LayoutParams.TYPE_STATUS_BAR_PANEL);
++            window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
++                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
++            window.setWindowAnimations(0);
++            window.setDimAmount(0f);
++            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
++            window.setGravity(Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
++            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
++                    ViewGroup.LayoutParams.WRAP_CONTENT);
++            window.setBackgroundDrawable(makeBoxDrawable(Color.WHITE, 0, Color.WHITE, 0));
++        }
++        SystemUIDialog.setShowForAllUsers(dialog, true);
++
++        dialog.setOnDismissListener(d -> {
++            if (mDialog == dialog) {
++                mDialog = null;
++                mRootLayout = null;
++            }
++            if (mOnDismissCallback != null) {
++                mOnDismissCallback.run();
++            }
++        });
++
++        mDialog = dialog;
++        refreshUi();
++        dialog.show();
++        if (mRootLayout != null) {
++            ReaderEinkRefresh.invalidate(mRootLayout);
++        }
++    }
++
++    public void dismiss() {
++        if (mDialog != null) {
++            try {
++                if (mDialog.isShowing()) {
++                    mDialog.dismiss();
++                }
++            } catch (RuntimeException ignored) {
++            }
++            mDialog = null;
++            mRootLayout = null;
++        }
++    }
++
++    private View buildContentView() {
++        final int p8 = dp(8);
++        final int p12 = dp(12);
++
++        final LinearLayout root = new LinearLayout(mContext);
++        root.setOrientation(LinearLayout.VERTICAL);
++        root.setBackgroundColor(Color.WHITE);
++        root.setPadding(p12, p8, p12, p12);
++        mRootLayout = root;
++
++        // Top border divider
++        final View topBorder = new View(mContext);
++        topBorder.setBackgroundColor(Color.BLACK);
++        root.addView(topBorder, new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, dp(2))));
++
++        // Header row
++        final LinearLayout header = new LinearLayout(mContext);
++        header.setOrientation(LinearLayout.HORIZONTAL);
++        header.setGravity(Gravity.CENTER_VERTICAL);
++        header.setPadding(0, p8, 0, p8);
++
++        final TextView title = new TextView(mContext);
++        title.setText("E-Ink Center");
++        title.setTextColor(Color.BLACK);
++        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
++        title.setTypeface(Typeface.DEFAULT_BOLD);
++        header.addView(title, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        final TextView resetBtn = makeActionChip("초기화");
++        resetBtn.setOnClickListener(v -> resetCurrentScope());
++        header.addView(resetBtn, marginEndParams(dp(6)));
++
++        final TextView closeBtn = makeActionChip("닫기");
++        closeBtn.setOnClickListener(v -> dismiss());
++        header.addView(closeBtn);
++        root.addView(header);
++
++        // Scope toggle row
++        final LinearLayout scopeRow = new LinearLayout(mContext);
++        scopeRow.setOrientation(LinearLayout.HORIZONTAL);
++        scopeRow.setPadding(0, 0, 0, p8);
++
++        mScopeAppBtn = makeSegmentButton("앱: " + mFgLabel);
++        mScopeAppBtn.setMaxLines(1);
++        mScopeAppBtn.setEllipsize(TextUtils.TruncateAt.END);
++        mScopeAppBtn.setOnClickListener(v -> {
++            if (mAppScopeEligible && !mEditingApp) {
++                mEditingApp = true;
++                loadWorkingProfile();
++                mInitialDpi = mProfile[7];
++                refreshUi();
++            }
++        });
++        scopeRow.addView(mScopeAppBtn, weightedParams(dp(4)));
++
++        mScopeGlobalBtn = makeSegmentButton("전체 기본값");
++        mScopeGlobalBtn.setOnClickListener(v -> {
++            if (mEditingApp) {
++                mEditingApp = false;
++                loadWorkingProfile();
++                mInitialDpi = mProfile[7];
++                refreshUi();
++            }
++        });
++        scopeRow.addView(mScopeGlobalBtn, weightedParams(0));
++        root.addView(scopeRow);
++
++        // Refresh mode row
++        root.addView(makeSectionLabel("리프레시 모드"));
++        final LinearLayout modeRow = new LinearLayout(mContext);
++        modeRow.setOrientation(LinearLayout.HORIZONTAL);
++        modeRow.setPadding(0, dp(4), 0, p8);
++        for (int i = 0; i < 4; i++) {
++            final int modeIdx = i;
++            final TextView btn = makeSegmentButton(MODE_LABELS[i]);
++            btn.setOnClickListener(v -> {
++                mProfile[0] = modeIdx;
++                saveAndApply(false);
++            });
++            mModeBtns[i] = btn;
++            modeRow.addView(btn, weightedParams(i < 3 ? dp(4) : 0));
++        }
++        root.addView(modeRow);
++
++        // Dark Color Enhancement (0..5)
++        root.addView(makeLevelBarRow("어두운 색 강화 (대비)", mDarkBtns, level -> {
++            mProfile[1] = level;
++            saveAndApply(false);
++        }));
++
++        // Light Color Filter (0..5)
++        root.addView(makeLevelBarRow("밝은 배경 표백 (여백)", mLightBtns, level -> {
++            mProfile[2] = level;
++            saveAndApply(false);
++        }));
++
++        // Dithering / Monochrome mode
++        root.addView(makeSectionLabel("디더링 / 흑백"));
++        final LinearLayout ditherRow = new LinearLayout(mContext);
++        ditherRow.setOrientation(LinearLayout.HORIZONTAL);
++        ditherRow.setPadding(0, dp(4), 0, p8);
++        for (int i = 0; i < 4; i++) {
++            final int dIdx = i;
++            final TextView btn = makeSegmentButton(DITHER_LABELS[i]);
++            btn.setOnClickListener(v -> {
++                mProfile[3] = dIdx;
++                saveAndApply(false);
++            });
++            mDitherBtns[i] = btn;
++            ditherRow.addView(btn, weightedParams(i < 3 ? dp(4) : 0));
++        }
++        root.addView(ditherRow);
++
++        // Compact 2-col Stepper Row 1: Auto Refresh + Anim Filter
++        final LinearLayout row1 = new LinearLayout(mContext);
++        row1.setOrientation(LinearLayout.HORIZONTAL);
++        row1.setPadding(0, 0, 0, dp(6));
++
++        mAutoRefreshVal = new TextView(mContext);
++        row1.addView(makeStepperCard("자동 전체 새로고침", mAutoRefreshVal,
++                () -> stepAutoRefresh(-1), () -> stepAutoRefresh(1), null),
++                weightedParams(dp(6)));
++
++        mAnimFilterVal = new TextView(mContext);
++        row1.addView(makeStepperCard("애니메이션 필터", mAnimFilterVal,
++                () -> stepAnimFilter(-1), () -> stepAnimFilter(1), null),
++                weightedParams(0));
++        root.addView(row1);
++
++        // Compact 2-col Stepper Row 2: Text Boldness + App DPI
++        final LinearLayout row2 = new LinearLayout(mContext);
++        row2.setOrientation(LinearLayout.HORIZONTAL);
++        row2.setPadding(0, 0, 0, p8);
++
++        mTextBoldVal = new TextView(mContext);
++        row2.addView(makeStepperCard("글자 진하기", mTextBoldVal,
++                () -> stepTextBold(-1), () -> stepTextBold(1), null),
++                weightedParams(dp(6)));
++
++        mDpiVal = new TextView(mContext);
++        final TextView[] dpiOutBtns = new TextView[2];
++        row2.addView(makeStepperCard("앱 DPI (재시작 필요)", mDpiVal,
++                () -> stepDpi(-1), () -> stepDpi(1), dpiOutBtns),
++                weightedParams(0));
++        mDpiMinusBtn = dpiOutBtns[0];
++        mDpiPlusBtn = dpiOutBtns[1];
++        root.addView(row2);
++
++        // Footer bar
++        final LinearLayout footer = new LinearLayout(mContext);
++        footer.setOrientation(LinearLayout.HORIZONTAL);
++
++        final TextView fullRefreshBtn = makeSegmentButton("지금 전체 새로고침");
++        fullRefreshBtn.setOnClickListener(v -> sendFullRefresh());
++        footer.addView(fullRefreshBtn, weightedParams(dp(6)));
++
++        mRestartBtn = makeSegmentButton("앱 재시작 (DPI)");
++        mRestartBtn.setOnClickListener(v -> restartCurrentApp());
++        footer.addView(mRestartBtn, weightedParams(dp(6)));
++
++        final TextView doneBtn = makeSegmentButton("완료");
++        doneBtn.setBackground(makeBoxDrawable(Color.BLACK, dp(3), Color.BLACK, 1));
++        doneBtn.setTextColor(Color.WHITE);
++        doneBtn.setOnClickListener(v -> dismiss());
++        footer.addView(doneBtn, new LinearLayout.LayoutParams(
++                0, dp(38), 0.7f));
++        root.addView(footer);
++
++        final ScrollView scroll = new ScrollView(mContext);
++        scroll.setVerticalScrollBarEnabled(false);
++        scroll.addView(root);
++        return scroll;
++    }
++
++    private interface IntConsumer {
++        void accept(int value);
++    }
++
++    private View makeLevelBarRow(String labelText, TextView[] buttons, IntConsumer onPick) {
++        final LinearLayout wrap = new LinearLayout(mContext);
++        wrap.setOrientation(LinearLayout.VERTICAL);
++        wrap.setPadding(0, 0, 0, dp(6));
++
++        wrap.addView(makeSectionLabel(labelText));
++
++        final LinearLayout bar = new LinearLayout(mContext);
++        bar.setOrientation(LinearLayout.HORIZONTAL);
++        bar.setPadding(0, dp(4), 0, 0);
++        for (int i = 0; i < buttons.length; i++) {
++            final int level = i;
++            final TextView btn = makeSegmentButton(Integer.toString(i));
++            btn.setOnClickListener(v -> onPick.accept(level));
++            buttons[i] = btn;
++            bar.addView(btn, weightedParams(i < buttons.length - 1 ? dp(4) : 0));
++        }
++        wrap.addView(bar);
++        return wrap;
++    }
++
++    private View makeStepperCard(String titleText, TextView valueView,
++            Runnable onMinus, Runnable onPlus, TextView[] outBtns) {
++        final LinearLayout card = new LinearLayout(mContext);
++        card.setOrientation(LinearLayout.VERTICAL);
++        card.setPadding(dp(6), dp(5), dp(6), dp(6));
++        card.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++
++        final TextView title = new TextView(mContext);
++        title.setText(titleText);
++        title.setTextColor(Color.BLACK);
++        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        title.setTypeface(Typeface.DEFAULT_BOLD);
++        card.addView(title);
++
++        final LinearLayout controls = new LinearLayout(mContext);
++        controls.setOrientation(LinearLayout.HORIZONTAL);
++        controls.setGravity(Gravity.CENTER_VERTICAL);
++        controls.setPadding(0, dp(4), 0, 0);
++
++        final TextView minus = makeMiniStepButton("-");
++        minus.setOnClickListener(v -> onMinus.run());
++        controls.addView(minus);
++
++        valueView.setGravity(Gravity.CENTER);
++        valueView.setTextColor(Color.BLACK);
++        valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        valueView.setTypeface(Typeface.DEFAULT_BOLD);
++        controls.addView(valueView, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        final TextView plus = makeMiniStepButton("+");
++        plus.setOnClickListener(v -> onPlus.run());
++        controls.addView(plus);
++
++        if (outBtns != null && outBtns.length >= 2) {
++            outBtns[0] = minus;
++            outBtns[1] = plus;
++        }
++        card.addView(controls);
++        return card;
++    }
++
++    private void stepAutoRefresh(int delta) {
++        final int idx = findNearestStepIndex(AUTO_REFRESH_STEPS, mProfile[4]);
++        final int next = Math.max(0, Math.min(AUTO_REFRESH_STEPS.length - 1, idx + delta));
++        mProfile[4] = AUTO_REFRESH_STEPS[next];
++        saveAndApply(false);
++    }
++
++    private void stepAnimFilter(int delta) {
++        final int idx = findNearestStepIndex(ANIM_FILTER_STEPS, mProfile[5]);
++        final int next = Math.max(0, Math.min(ANIM_FILTER_STEPS.length - 1, idx + delta));
++        mProfile[5] = ANIM_FILTER_STEPS[next];
++        saveAndApply(false);
++    }
++
++    private void stepTextBold(int delta) {
++        final int idx = findNearestStepIndex(TEXT_BOLD_STEPS, mProfile[6]);
++        final int next = Math.max(0, Math.min(TEXT_BOLD_STEPS.length - 1, idx + delta));
++        mProfile[6] = TEXT_BOLD_STEPS[next];
++        saveAndApply(false);
++        Toast.makeText(mContext, "글자 진하기는 새로 여는 화면부터 적용됩니다",
++                Toast.LENGTH_SHORT).show();
++    }
++
++    private void stepDpi(int delta) {
++        if (!mEditingApp || !mAppScopeEligible) {
++            return;
++        }
++        final int idx = findNearestStepIndex(DPI_STEPS, mProfile[7]);
++        final int next = Math.max(0, Math.min(DPI_STEPS.length - 1, idx + delta));
++        mProfile[7] = DPI_STEPS[next];
++        saveAndApply(false);
++    }
++
++    private void resetCurrentScope() {
++        final Intent intent = new Intent(ACTION_SET_EINK_PROFILE);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        intent.putExtra("pkg", mEditingApp ? mFgPkg : "");
++        intent.putExtra("reset", true);
++        intent.putExtra("apply_now", true);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++
++        if (mEditingApp) {
++            loadGlobalInto(mProfile);
++        } else {
++            System.arraycopy(new int[]{0, 0, 0, 0, 5, 0, -1, 0}, 0, mProfile, 0, 8);
++        }
++        refreshUi();
++        Toast.makeText(mContext, mEditingApp ? "앱 프로필 초기화됨" : "전체 기본값 초기화됨",
++                Toast.LENGTH_SHORT).show();
++    }
++
++    private void saveAndApply(boolean refreshNow) {
++        final Intent intent = new Intent(ACTION_SET_EINK_PROFILE);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        intent.putExtra("pkg", mEditingApp ? mFgPkg : "");
++        intent.putExtra("profile", formatProfile(mProfile));
++        intent.putExtra("apply_now", true);
++        intent.putExtra("refresh_now", refreshNow);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++        refreshUi();
++    }
++
++    private void sendFullRefresh() {
++        final Intent intent = new Intent(ACTION_FULL_REFRESH);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++    }
++
++    private void restartCurrentApp() {
++        if (!mAppScopeEligible) {
++            return;
++        }
++        final String target = mFgPkg;
++        dismiss();
++        final Intent intent = new Intent(ACTION_RESTART_APP);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        intent.putExtra("pkg", target);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++    }
++
++    private void refreshUi() {
++        styleSegment(mScopeAppBtn, mEditingApp && mAppScopeEligible, mAppScopeEligible);
++        styleSegment(mScopeGlobalBtn, !mEditingApp, true);
++
++        for (int i = 0; i < 4; i++) {
++            styleSegment(mModeBtns[i], mProfile[0] == i, true);
++        }
++        for (int i = 0; i < 6; i++) {
++            styleSegment(mDarkBtns[i], mProfile[1] == i, true);
++            styleSegment(mLightBtns[i], mProfile[2] == i, true);
++        }
++        for (int i = 0; i < 4; i++) {
++            styleSegment(mDitherBtns[i], mProfile[3] == i, true);
++        }
++
++        mAutoRefreshVal.setText(mProfile[4] <= 0 ? "끔" : (mProfile[4] + "회"));
++        mAnimFilterVal.setText(mProfile[5] <= 0 ? "끔" : (mProfile[5] + "ms"));
++
++        final int tbIdx = findNearestStepIndex(TEXT_BOLD_STEPS, mProfile[6]);
++        mTextBoldVal.setText(TEXT_BOLD_LABELS[tbIdx]);
++
++        final boolean dpiEnabled = mEditingApp && mAppScopeEligible;
++        mDpiVal.setText(!dpiEnabled ? "앱 전용" : (mProfile[7] <= 0 ? "기본" : (mProfile[7] + "dpi")));
++        mDpiVal.setTextColor(dpiEnabled ? Color.BLACK : 0xFF888888);
++        styleMiniStep(mDpiMinusBtn, dpiEnabled);
++        styleMiniStep(mDpiPlusBtn, dpiEnabled);
++
++        final boolean dpiDirty = dpiEnabled && (mProfile[7] != mInitialDpi || mProfile[7] > 0);
++        mRestartBtn.setEnabled(dpiEnabled);
++        styleSegment(mRestartBtn, dpiDirty && mProfile[7] != mInitialDpi, dpiEnabled);
++
++        if (mRootLayout != null) {
++            ReaderEinkRefresh.invalidate(mRootLayout);
++        }
++    }
++
++    private void loadWorkingProfile() {
++        loadGlobalInto(mProfile);
++        if (!mEditingApp || !mAppScopeEligible) {
++            return;
++        }
++        final String appsRaw = Settings.System.getStringForUser(
++                mContext.getContentResolver(), SETTING_APP_PROFILES, UserHandle.USER_CURRENT);
++        if (appsRaw == null || appsRaw.trim().isEmpty()) {
++            return;
++        }
++        for (String entry : appsRaw.split(";")) {
++            final int eq = entry.indexOf('=');
++            if (eq <= 0) continue;
++            if (mFgPkg.equals(entry.substring(0, eq).trim())) {
++                parseInto(entry.substring(eq + 1), mProfile);
++                break;
++            }
++        }
++    }
++
++    private void loadGlobalInto(int[] out) {
++        final ContentResolver cr = mContext.getContentResolver();
++        final int legacyAuto = clamp(Settings.System.getIntForUser(
++                cr, SETTING_AUTO_REFRESH, 5, UserHandle.USER_CURRENT), 0, 50);
++        out[0] = 0; out[1] = 0; out[2] = 0; out[3] = 0;
++        out[4] = legacyAuto; out[5] = 0; out[6] = -1; out[7] = 0;
++        final String raw = Settings.System.getStringForUser(
++                cr, SETTING_GLOBAL_PROFILE, UserHandle.USER_CURRENT);
++        if (raw != null && !raw.trim().isEmpty()) {
++            parseInto(raw, out);
++        }
++    }
++
++    private static void parseInto(String raw, int[] out) {
++        final String[] parts = raw.split(",");
++        for (int i = 0; i < Math.min(parts.length, 8); i++) {
++            try {
++                out[i] = Integer.parseInt(parts[i].trim());
++            } catch (NumberFormatException ignored) {
++            }
++        }
++        out[0] = clamp(out[0], 0, 3);
++        out[1] = clamp(out[1], 0, 5);
++        out[2] = clamp(out[2], 0, 5);
++        out[3] = clamp(out[3], 0, 3);
++        out[4] = clamp(out[4], 0, 50);
++        out[5] = clamp(out[5], 0, 500);
++        out[6] = clamp(out[6], -1, 3);
++        out[7] = (out[7] >= 120 && out[7] <= 480) ? out[7] : 0;
++    }
++
++    private static String formatProfile(int[] p) {
++        return p[0] + "," + p[1] + "," + p[2] + "," + p[3] + ","
++                + p[4] + "," + p[5] + "," + p[6] + "," + p[7];
++    }
++
++    private static boolean isPerAppEligible(String pkg) {
++        return pkg != null && !pkg.isEmpty()
++                && !"android".equals(pkg)
++                && !"com.android.systemui".equals(pkg)
++                && !"com.android.settings".equals(pkg)
++                && !pkg.startsWith("com.android.providers.");
++    }
++
++    private String resolveAppLabel(String pkg) {
++        try {
++            final PackageManager pm = mContext.getPackageManager();
++            final ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
++            final CharSequence label = pm.getApplicationLabel(ai);
++            if (label != null && label.length() > 0) {
++                return label.toString();
++            }
++        } catch (PackageManager.NameNotFoundException ignored) {
++        }
++        return pkg;
++    }
++
++    private static int findNearestStepIndex(int[] steps, int val) {
++        int bestIdx = 0;
++        int bestDist = Math.abs(steps[0] - val);
++        for (int i = 1; i < steps.length; i++) {
++            final int d = Math.abs(steps[i] - val);
++            if (d < bestDist) {
++                bestDist = d;
++                bestIdx = i;
++            }
++        }
++        return bestIdx;
++    }
++
++    private TextView makeSectionLabel(String text) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setTextColor(Color.BLACK);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        return tv;
++    }
++
++    private TextView makeActionChip(String text) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setTextColor(Color.BLACK);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setPadding(dp(10), dp(5), dp(10), dp(5));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++        return tv;
++    }
++
++    private TextView makeSegmentButton(String text) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextColor(Color.BLACK);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMinHeight(dp(34));
++        tv.setPadding(dp(6), dp(5), dp(6), dp(5));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++        return tv;
++    }
++
++    private TextView makeMiniStepButton(String text) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextColor(Color.BLACK);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(28)));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++        return tv;
++    }
++
++    private void styleSegment(TextView tv, boolean selected, boolean enabled) {
++        if (tv == null) return;
++        tv.setEnabled(enabled);
++        if (!enabled) {
++            tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), 0xFFBBBBBB, 1));
++            tv.setTextColor(0xFF999999);
++        } else if (selected) {
++            tv.setBackground(makeBoxDrawable(Color.BLACK, dp(3), Color.BLACK, 1));
++            tv.setTextColor(Color.WHITE);
++        } else {
++            tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++            tv.setTextColor(Color.BLACK);
++        }
++    }
++
++    private void styleMiniStep(TextView tv, boolean enabled) {
++        if (tv == null) return;
++        tv.setEnabled(enabled);
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3),
++                enabled ? Color.BLACK : 0xFFBBBBBB, 1));
++        tv.setTextColor(enabled ? Color.BLACK : 0xFF999999);
++    }
++
++    private GradientDrawable makeBoxDrawable(int fillColor, int radiusPx,
++            int strokeColor, int strokeDp) {
++        final GradientDrawable d = new GradientDrawable();
++        d.setColor(fillColor);
++        d.setCornerRadius(radiusPx);
++        if (strokeDp > 0) {
++            d.setStroke(Math.max(1, dp(strokeDp)), strokeColor);
++        }
++        return d;
++    }
++
++    private LinearLayout.LayoutParams weightedParams(int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private LinearLayout.LayoutParams marginEndParams(int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private int dp(int v) {
++        return Math.round(v * mContext.getResources().getDisplayMetrics().density);
++    }
++
++    private static int clamp(int v, int min, int max) {
++        return v < min ? min : (v > max ? max : v);
++    }
++}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..c2c27a4c
+index 00000000..15f1f943
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,1187 @@
+@@ -0,0 +1,1240 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72070,12 +72894,16 @@ index 00000000..c2c27a4c
 +public final class ReaderTopQuickBarController {
 +    public static final String ACTION_SHOW_TOP_BAR =
 +            "com.android.systemui.ridi.ACTION_SHOW_TOP_BAR";
++    public static final String ACTION_SHOW_EINK_CENTER =
++            "com.android.systemui.ridi.ACTION_SHOW_EINK_CENTER";
 +
 +    private static final String SETTINGS_PACKAGE = "com.android.settings";
 +    private static final String QUICK_ACTION_RECEIVER =
 +            "com.android.settings.ridi.RidiQuickActionReceiver";
 +    private static final String ACTION_TOGGLE_FRONTLIGHT =
 +            "com.android.settings.ridi.ACTION_TOGGLE_FRONTLIGHT";
++    private static final String ACTION_FULL_REFRESH =
++            "com.android.settings.ridi.ACTION_FULL_REFRESH";
 +    private static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
 +    private static final String EXTRA_CPU_PROFILE = "profile";
@@ -72090,6 +72918,10 @@ index 00000000..c2c27a4c
 +    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
 +    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
 +    private static final String PROP_REFRESH_WAVEFORM = "sys.ridi.epd.refresh_waveform";
++    private static final String PROP_ACTIVE_MODE = "sys.ridi.epd.active_mode";
++    private static final String PROP_DARK_ENHANCE = "sys.ridi.epd.dark_enhance";
++    private static final String PROP_LIGHT_FILTER = "sys.ridi.epd.light_filter";
++    private static final String[] ACTIVE_MODE_SHORT = {"일반", "Regal", "DU", "A2"};
 +
 +    private static final long MIN_AUTO_HIDE_MS = 4000L;
 +
@@ -72129,14 +72961,22 @@ index 00000000..c2c27a4c
 +    private boolean mVisible;
 +    private boolean mReceiversRegistered;
 +    private AlertDialog mActiveDialog;
++    private ReaderEinkCenterDialog mEinkCenterDialog;
 +
 +    private final Runnable mAutoHideRunnable = this::dismiss;
 +
 +    private final BroadcastReceiver mShowReceiver = new BroadcastReceiver() {
 +        @Override
 +        public void onReceive(Context context, Intent intent) {
-+            if (ACTION_SHOW_TOP_BAR.equals(intent.getAction())) {
++            final String action = intent.getAction();
++            if (ACTION_SHOW_TOP_BAR.equals(action)) {
 +                show();
++            } else if (ACTION_SHOW_EINK_CENTER.equals(action)) {
++                dismissImmediate();
++                showEinkCenter();
++            } else if (Intent.ACTION_SCREEN_OFF.equals(action)
++                    || Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)) {
++                dismissImmediate();
 +            }
 +        }
 +    };
@@ -72182,6 +73022,9 @@ index 00000000..c2c27a4c
 +        mActivityManager = (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
 +
 +        final IntentFilter showFilter = new IntentFilter(ACTION_SHOW_TOP_BAR);
++        showFilter.addAction(ACTION_SHOW_EINK_CENTER);
++        showFilter.addAction(Intent.ACTION_SCREEN_OFF);
++        showFilter.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
 +        mContext.registerReceiverAsUser(
 +                mShowReceiver,
 +                UserHandle.ALL,
@@ -72332,7 +73175,12 @@ index 00000000..c2c27a4c
 +        if (refreshWaveformIndex(waveform) < 0) {
 +            waveform = 2;
 +        }
-+        mBarView.updateControlStates(frontlight, waveform, clamp(cpu, 0, 2));
++        final int activeMode = clamp(SystemProperties.getInt(PROP_ACTIVE_MODE, 0), 0, 3);
++        final boolean filterActive =
++                SystemProperties.getInt(PROP_DARK_ENHANCE, 0) > 0
++                        || SystemProperties.getInt(PROP_LIGHT_FILTER, 0) > 0;
++        mBarView.updateControlStates(
++                frontlight, waveform, clamp(cpu, 0, 2), activeMode, filterActive);
 +    }
 +
 +    private void syncWifiState() {
@@ -72365,8 +73213,8 @@ index 00000000..c2c27a4c
 +                rescheduleAutoHide();
 +                break;
 +            case BTN_WAVEFORM:
-+                cycleRefreshWaveform();
-+                rescheduleAutoHide();
++                dismissImmediate();
++                showEinkCenter();
 +                break;
 +            case BTN_WIFI:
 +                toggleWifi();
@@ -72402,7 +73250,8 @@ index 00000000..c2c27a4c
 +                break;
 +            case BTN_WAVEFORM:
 +                dismissImmediate();
-+                showRefreshWaveformDialog();
++                sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
++                Toast.makeText(mContext, "전체 새로고침", Toast.LENGTH_SHORT).show();
 +                break;
 +            case BTN_WIFI:
 +                dismissImmediate();
@@ -72486,7 +73335,8 @@ index 00000000..c2c27a4c
 +        }
 +        sendSettingsQuickAction(ACTION_SET_REFRESH_WAVEFORM, EXTRA_REFRESH_WAVEFORM, waveform);
 +        if (mBarView != null) {
-+            mBarView.updateControlStates(mBarView.frontlightLevel, waveform, mBarView.cpuProfile);
++            mBarView.updateControlStates(mBarView.frontlightLevel, waveform, mBarView.cpuProfile,
++                    mBarView.activeEinkMode, mBarView.einkFilterActive);
 +        }
 +        if (showToast) {
 +            Toast.makeText(mContext, "새로고침 방식: " + REFRESH_WAVEFORM_LABELS[idx],
@@ -72520,7 +73370,8 @@ index 00000000..c2c27a4c
 +        final int target = clamp(mode, 0, 2);
 +        sendSettingsQuickAction(ACTION_SET_CPU_PROFILE, EXTRA_CPU_PROFILE, target);
 +        if (mBarView != null) {
-+            mBarView.updateControlStates(mBarView.frontlightLevel, mBarView.refreshWaveform, target);
++            mBarView.updateControlStates(mBarView.frontlightLevel, mBarView.refreshWaveform, target,
++                    mBarView.activeEinkMode, mBarView.einkFilterActive);
 +        }
 +        if (showToast) {
 +            Toast.makeText(mContext, "CPU 모드: " + CPU_PROFILE_SHORT[target],
@@ -72729,6 +73580,9 @@ index 00000000..c2c27a4c
 +    }
 +
 +    private void dismissActiveDialog() {
++        if (mEinkCenterDialog != null && mEinkCenterDialog.isShowing()) {
++            mEinkCenterDialog.dismiss();
++        }
 +        if (mActiveDialog != null && mActiveDialog.isShowing()) {
 +            try {
 +                mActiveDialog.dismiss();
@@ -72736,6 +73590,22 @@ index 00000000..c2c27a4c
 +            }
 +        }
 +        mActiveDialog = null;
++    }
++
++    public void showEinkCenter() {
++        if (Looper.myLooper() != Looper.getMainLooper()) {
++            mHandler.post(this::showEinkCenter);
++            return;
++        }
++        dismissActiveDialog();
++        if (mEinkCenterDialog == null) {
++            mEinkCenterDialog = new ReaderEinkCenterDialog(mContext);
++        }
++        mEinkCenterDialog.show(() -> {
++            if (mVisible) {
++                syncSettingsValues();
++            }
++        });
 +    }
 +
 +    private void openBatteryUsageSettings() {
@@ -72789,6 +73659,8 @@ index 00000000..c2c27a4c
 +
 +        private int frontlightLevel = 0;
 +        private int refreshWaveform = 2;
++        private int activeEinkMode = 0;
++        private boolean einkFilterActive = false;
 +        private int cpuProfile = 1;
 +        private boolean wifiEnabled = false;
 +        private String ramText = "정리";
@@ -72821,12 +73693,18 @@ index 00000000..c2c27a4c
 +            metaPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
 +        }
 +
-+        void updateControlStates(int frontlight, int waveform, int cpu) {
++        void updateControlStates(int frontlight, int waveform, int cpu,
++                int activeMode, boolean filterActive) {
 +            final int validWf = refreshWaveformIndex(waveform) >= 0 ? waveform : 2;
-+            if (frontlightLevel != frontlight || refreshWaveform != validWf || cpuProfile != cpu) {
++            final int clampedMode = clamp(activeMode, 0, 3);
++            if (frontlightLevel != frontlight || refreshWaveform != validWf
++                    || cpuProfile != cpu || activeEinkMode != clampedMode
++                    || einkFilterActive != filterActive) {
 +                frontlightLevel = frontlight;
 +                refreshWaveform = validWf;
 +                cpuProfile = cpu;
++                activeEinkMode = clampedMode;
++                einkFilterActive = filterActive;
 +                invalidate();
 +            }
 +        }
@@ -72943,10 +73821,9 @@ index 00000000..c2c27a4c
 +            final float hw = 15f * density;
 +            final float hh = 9f * density;
 +            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
-+            final int idx = Math.max(0, refreshWaveformIndex(refreshWaveform));
-+            final boolean regal = (refreshWaveform == 4 || refreshWaveform == 5);
++            final boolean highlight = (activeEinkMode != 0 || einkFilterActive);
 +
-+            if (regal) {
++            if (highlight) {
 +                fillPaint.setStyle(Paint.Style.FILL);
 +                fillPaint.setColor(Color.BLACK);
 +                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, fillPaint);
@@ -72962,7 +73839,7 @@ index 00000000..c2c27a4c
 +            canvas.drawText("EPD", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
 +
 +            metaPaint.setColor(Color.BLACK);
-+            canvas.drawText(REFRESH_WAVEFORM_SHORT[idx], cx, r.bottom - 5f * density, metaPaint);
++            canvas.drawText(ACTIVE_MODE_SHORT[activeEinkMode], cx, r.bottom - 5f * density, metaPaint);
 +        }
 +
 +        private void drawWifiIcon(Canvas canvas, Rect r) {
@@ -73191,6 +74068,255 @@ index 00000000..c2c27a4c
 +        }
 +    }
 +}
+diff --git a/frameworks/base/services/core/java/com/android/server/ridi/RidiEinkProfileManager.java b/frameworks/base/services/core/java/com/android/server/ridi/RidiEinkProfileManager.java
+new file mode 100644
+index 00000000..b14bdeec
+--- /dev/null
++++ b/frameworks/base/services/core/java/com/android/server/ridi/RidiEinkProfileManager.java
+@@ -0,0 +1,243 @@
++/*
++ * Copyright (C) 2026 E70Q10 Android port
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ */
++package com.android.server.ridi;
++
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.res.Configuration;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.SystemProperties;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.util.Slog;
++
++import com.android.internal.os.BackgroundThread;
++
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.Map;
++
++/**
++ * Manages global and per-app E-Ink Center profiles in system_server:
++ * applies runtime EPDC properties on foreground app changes and overrides
++ * per-app Configuration densityDpi on process bind/config updates.
++ */
++public final class RidiEinkProfileManager {
++    private static final String TAG = "RidiEinkProfile";
++
++    public static final String SETTING_GLOBAL_PROFILE = "ridi_eink_global_profile";
++    public static final String SETTING_APP_PROFILES = "ridi_eink_app_profiles";
++    private static final String SETTING_AUTO_REFRESH = "ridi_auto_full_refresh_count";
++
++    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
++    private static final String PROP_ACTIVE_MODE = "sys.ridi.epd.active_mode";
++    private static final String PROP_DARK_ENHANCE = "sys.ridi.epd.dark_enhance";
++    private static final String PROP_LIGHT_FILTER = "sys.ridi.epd.light_filter";
++    private static final String PROP_DITHER_MODE = "sys.ridi.epd.dither_mode";
++    private static final String PROP_AUTO_REFRESH = "sys.ridi.epd.auto_refresh_count";
++    private static final String PROP_ANIM_FILTER = "sys.ridi.epd.anim_filter_ms";
++    private static final String PROP_TEXT_BOLD = "sys.ridi.epd.text_boldness";
++
++    private static final int FIELD_COUNT = 8;
++    private static final int IDX_MODE = 0;
++    private static final int IDX_DARK = 1;
++    private static final int IDX_LIGHT = 2;
++    private static final int IDX_DITHER = 3;
++    private static final int IDX_AUTO_REFRESH = 4;
++    private static final int IDX_ANIM_FILTER = 5;
++    private static final int IDX_TEXT_BOLD = 6;
++    private static final int IDX_DPI = 7;
++
++    private static final Object LOCK = new Object();
++    private static volatile boolean sInitialized;
++    private static volatile boolean sObserverRegistered;
++    private static volatile String sCurrentFgPkg = "";
++    private static volatile int[] sGlobalProfile = new int[]{0, 0, 0, 0, 5, 0, -1, 0};
++    private static volatile Map<String, int[]> sAppProfiles = Collections.emptyMap();
++
++    private RidiEinkProfileManager() {
++    }
++
++    public static void onForegroundPackageChanged(Context context, String pkg) {
++        final String cleanPkg = pkg != null ? pkg.trim() : "";
++        ensureInitialized(context);
++        synchronized (LOCK) {
++            sCurrentFgPkg = cleanPkg;
++            applyActiveProfileLocked(cleanPkg);
++        }
++    }
++
++    public static void applyPerAppDpi(Context context, String pkg, Configuration config) {
++        if (config == null || pkg == null || pkg.isEmpty() || isDpiExcluded(pkg)) {
++            return;
++        }
++        ensureInitialized(context);
++        final int[] appProfile = sAppProfiles.get(pkg);
++        if (appProfile == null) {
++            return;
++        }
++        final int targetDpi = appProfile[IDX_DPI];
++        if (targetDpi < 120 || targetDpi > 480 || config.densityDpi <= 0
++                || config.densityDpi == targetDpi) {
++            return;
++        }
++        final int oldDpi = config.densityDpi;
++        if (config.screenWidthDp > 0) {
++            config.screenWidthDp = Math.max(200, (config.screenWidthDp * oldDpi) / targetDpi);
++        }
++        if (config.screenHeightDp > 0) {
++            config.screenHeightDp = Math.max(200, (config.screenHeightDp * oldDpi) / targetDpi);
++        }
++        if (config.smallestScreenWidthDp > 0 && config.screenWidthDp > 0
++                && config.screenHeightDp > 0) {
++            config.smallestScreenWidthDp = Math.min(config.screenWidthDp, config.screenHeightDp);
++        }
++        config.densityDpi = targetDpi;
++    }
++
++    private static boolean isDpiExcluded(String pkg) {
++        return "android".equals(pkg)
++                || "com.android.systemui".equals(pkg)
++                || "com.android.settings".equals(pkg)
++                || pkg.startsWith("com.android.providers.");
++    }
++
++    private static void ensureInitialized(Context context) {
++        if (context == null || (sInitialized && sObserverRegistered)) {
++            return;
++        }
++        synchronized (LOCK) {
++            if (!sInitialized) {
++                reloadFromSettingsLocked(context);
++                sInitialized = true;
++            }
++            if (!sObserverRegistered) {
++                try {
++                    final ContentResolver cr = context.getContentResolver();
++                    if (cr != null) {
++                        final Handler bgHandler = BackgroundThread.getHandler();
++                        final ContentObserver observer = new ContentObserver(bgHandler) {
++                            @Override
++                            public void onChange(boolean selfChange, Uri uri) {
++                                synchronized (LOCK) {
++                                    reloadFromSettingsLocked(context);
++                                    applyActiveProfileLocked(sCurrentFgPkg);
++                                }
++                            }
++                        };
++                        cr.registerContentObserver(
++                                Settings.System.getUriFor(SETTING_GLOBAL_PROFILE),
++                                false, observer, UserHandle.USER_ALL);
++                        cr.registerContentObserver(
++                                Settings.System.getUriFor(SETTING_APP_PROFILES),
++                                false, observer, UserHandle.USER_ALL);
++                        cr.registerContentObserver(
++                                Settings.System.getUriFor(SETTING_AUTO_REFRESH),
++                                false, observer, UserHandle.USER_ALL);
++                        sObserverRegistered = true;
++                    }
++                } catch (Throwable t) {
++                    Slog.w(TAG, "Deferring E-Ink profile observer registration", t);
++                }
++            }
++        }
++    }
++
++    private static void reloadFromSettingsLocked(Context context) {
++        try {
++            final ContentResolver cr = context.getContentResolver();
++            if (cr == null) {
++                return;
++            }
++            final int legacyAuto = clamp(Settings.System.getIntForUser(
++                    cr, SETTING_AUTO_REFRESH, 5, UserHandle.USER_CURRENT), 0, 50);
++            final String globalRaw = Settings.System.getStringForUser(
++                    cr, SETTING_GLOBAL_PROFILE, UserHandle.USER_CURRENT);
++            final int[] global = parseProfile(globalRaw, new int[]{0, 0, 0, 0, legacyAuto, 0, -1, 0});
++            if (globalRaw == null || globalRaw.trim().isEmpty()) {
++                global[IDX_AUTO_REFRESH] = legacyAuto;
++            }
++            sGlobalProfile = global;
++
++            final String appsRaw = Settings.System.getStringForUser(
++                    cr, SETTING_APP_PROFILES, UserHandle.USER_CURRENT);
++            if (appsRaw == null || appsRaw.trim().isEmpty()) {
++                sAppProfiles = Collections.emptyMap();
++                return;
++            }
++            final HashMap<String, int[]> parsed = new HashMap<>();
++            final String[] entries = appsRaw.split(";");
++            for (String entry : entries) {
++                final int eq = entry.indexOf('=');
++                if (eq <= 0 || eq >= entry.length() - 1) {
++                    continue;
++                }
++                final String pkg = entry.substring(0, eq).trim();
++                final String vals = entry.substring(eq + 1).trim();
++                if (!pkg.isEmpty() && !vals.isEmpty()) {
++                    parsed.put(pkg, parseProfile(vals, global));
++                }
++            }
++            sAppProfiles = Collections.unmodifiableMap(parsed);
++        } catch (Throwable ignored) {
++        }
++    }
++
++    private static void applyActiveProfileLocked(String pkg) {
++        final int[] base = sGlobalProfile;
++        final int[] profile = (!pkg.isEmpty() && sAppProfiles.containsKey(pkg))
++                ? sAppProfiles.get(pkg)
++                : base;
++        setPropIfChanged(PROP_FG_PKG, pkg);
++        setPropIfChanged(PROP_ACTIVE_MODE, Integer.toString(profile[IDX_MODE]));
++        setPropIfChanged(PROP_DARK_ENHANCE, Integer.toString(profile[IDX_DARK]));
++        setPropIfChanged(PROP_LIGHT_FILTER, Integer.toString(profile[IDX_LIGHT]));
++        setPropIfChanged(PROP_DITHER_MODE, Integer.toString(profile[IDX_DITHER]));
++        setPropIfChanged(PROP_AUTO_REFRESH, Integer.toString(profile[IDX_AUTO_REFRESH]));
++        setPropIfChanged(PROP_ANIM_FILTER, Integer.toString(profile[IDX_ANIM_FILTER]));
++        setPropIfChanged(PROP_TEXT_BOLD, Integer.toString(profile[IDX_TEXT_BOLD]));
++    }
++
++    private static void setPropIfChanged(String key, String value) {
++        try {
++            final String cur = SystemProperties.get(key, "");
++            if (!value.equals(cur)) {
++                SystemProperties.set(key, value);
++            }
++        } catch (RuntimeException ignored) {
++        }
++    }
++
++    private static int[] parseProfile(String raw, int[] fallback) {
++        final int[] out = fallback.clone();
++        if (raw == null || raw.trim().isEmpty()) {
++            return out;
++        }
++        final String[] parts = raw.split(",");
++        for (int i = 0; i < Math.min(parts.length, FIELD_COUNT); i++) {
++            try {
++                out[i] = Integer.parseInt(parts[i].trim());
++            } catch (NumberFormatException ignored) {
++            }
++        }
++        out[IDX_MODE] = clamp(out[IDX_MODE], 0, 3);
++        out[IDX_DARK] = clamp(out[IDX_DARK], 0, 5);
++        out[IDX_LIGHT] = clamp(out[IDX_LIGHT], 0, 5);
++        out[IDX_DITHER] = clamp(out[IDX_DITHER], 0, 3);
++        out[IDX_AUTO_REFRESH] = clamp(out[IDX_AUTO_REFRESH], 0, 50);
++        out[IDX_ANIM_FILTER] = clamp(out[IDX_ANIM_FILTER], 0, 500);
++        out[IDX_TEXT_BOLD] = clamp(out[IDX_TEXT_BOLD], -1, 3);
++        out[IDX_DPI] = (out[IDX_DPI] >= 120 && out[IDX_DPI] <= 480) ? out[IDX_DPI] : 0;
++        return out;
++    }
++
++    private static int clamp(int value, int min, int max) {
++        return value < min ? min : (value > max ? max : value);
++    }
++}
 diff --git a/frameworks/native/opengl/libs/EGL/eglApi.cpp b/frameworks/native/opengl/libs/EGL/eglApi.cpp
 index 0214b0e..ab924ee 100644
 --- a/frameworks/native/opengl/libs/EGL/eglApi.cpp
@@ -73281,7 +74407,7 @@ index b587a16..fb89307 100644
  
  EGL_ENTRY(EGLuint64NV, eglGetSystemTimeFrequencyNV, void)
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..90242da 100644
+index d574348..643edab 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -46,6 +46,7 @@
@@ -73335,7 +74461,7 @@ index d574348..90242da 100644
  
          <receiver android:name=".ridi.RidiFrontlightBootReceiver"
                  android:exported="true">
-@@ -169,6 +193,17 @@
+@@ -169,6 +193,19 @@
              </intent-filter>
          </receiver>
  
@@ -73347,6 +74473,8 @@ index d574348..90242da 100644
 +                <action android:name="com.android.settings.ridi.ACTION_SLEEP_NOW" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_CPU_PROFILE" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM" />
++                <action android:name="com.android.settings.ridi.ACTION_SET_EINK_PROFILE" />
++                <action android:name="com.android.settings.ridi.ACTION_RESTART_APP" />
 +            </intent-filter>
 +        </receiver>
 +
@@ -75201,7 +76329,7 @@ index 91809a1..3c791fd 100644
              rowView.setOnClickListener(row.action == null ? null : v -> row.action.run());
              // setOnClickListener(null) also sets clickable; apply the row policy last.
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..c2a2202 100644
+index 6d48c45..441cfa2 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -6,40 +6,146 @@
@@ -75747,7 +76875,7 @@ index 6d48c45..c2a2202 100644
      }
  
      /**
-@@ -375,8 +679,1023 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,8 +679,1028 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -75783,9 +76911,14 @@ index 6d48c45..c2a2202 100644
 +        showEinkDialog(new AlertDialog.Builder(this)
 +                .setTitle("자동 전체 새로고침 (앱 실행 중)")
 +                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-+                    Settings.System.putInt(getContentResolver(),
-+                            KEY_AUTO_REFRESH_COUNT,
-+                            AUTO_REFRESH_COUNTS[which]);
++                    final int count = AUTO_REFRESH_COUNTS[which];
++                    final ContentResolver cr = getContentResolver();
++                    Settings.System.putInt(cr, KEY_AUTO_REFRESH_COUNT, count);
++                    final int[] global = RidiQuickActionReceiver.loadGlobalProfile(cr);
++                    global[4] = count;
++                    Settings.System.putString(cr,
++                            RidiQuickActionReceiver.SETTING_EINK_GLOBAL_PROFILE,
++                            RidiQuickActionReceiver.formatEinkProfile(global));
 +                    dialog.dismiss();
 +                    refreshCurrentView(false);
 +                })
@@ -76772,7 +77905,7 @@ index 6d48c45..c2a2202 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1704,700 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1709,783 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -77197,6 +78330,11 @@ index 6d48c45..c2a2202 100644
 +
 +    private Item[] refreshSettingsItems() {
 +        return new Item[] {
++                headerItem("E-Ink Center"),
++                item(R.drawable.ridi_icon_waveform, "E-Ink Center 열기",
++                        einkCenterSummary(), this::openEinkCenter),
++                item(R.drawable.ridi_icon_applications, "앱별 E-Ink 프로필 관리",
++                        einkAppProfilesSummary(), this::showEinkAppProfilesDialog),
 +                headerItem("E-Ink 새로고침 옵션"),
 +                item(R.drawable.ridi_icon_waveform, "새로고침 방식",
 +                        refreshWaveformSummary(), this::pickRefreshWaveform),
@@ -77205,6 +78343,85 @@ index 6d48c45..c2a2202 100644
 +                item(R.drawable.ridi_icon_timer, "새로고침 타이밍",
 +                        autoRefreshDelaySummary(), this::pickAutoRefreshDelay)
 +        };
++    }
++
++    private String einkCenterSummary() {
++        final int[] g = RidiQuickActionReceiver.loadGlobalProfile(getContentResolver());
++        final String[] modeNames = {"일반(Auto)", "선명(Regal)", "빠름(DU)", "초고속(A2)"};
++        final StringBuilder sb = new StringBuilder(modeNames[Math.max(0, Math.min(3, g[0]))]);
++        if (g[1] > 0) sb.append(" · 어두운색 +").append(g[1]);
++        if (g[2] > 0) sb.append(" · 표백 +").append(g[2]);
++        if (g[5] > 0) sb.append(" · 필터 ").append(g[5]).append("ms");
++        return sb.toString();
++    }
++
++    private void openEinkCenter() {
++        final Intent intent = new Intent("com.android.systemui.ridi.ACTION_SHOW_EINK_CENTER");
++        sendBroadcast(intent);
++    }
++
++    private String einkAppProfilesSummary() {
++        final ContentResolver cr = getContentResolver();
++        final int[] global = RidiQuickActionReceiver.loadGlobalProfile(cr);
++        final Map<String, int[]> map = RidiQuickActionReceiver.parseAppProfilesMap(cr, global);
++        if (map.isEmpty()) {
++            return "앱별 개별 설정 없음 (전체 기본값 사용)";
++        }
++        return map.size() + "개 앱에 개별 E-Ink 프로필 저장됨";
++    }
++
++    private void showEinkAppProfilesDialog() {
++        final ContentResolver cr = getContentResolver();
++        final int[] global = RidiQuickActionReceiver.loadGlobalProfile(cr);
++        final Map<String, int[]> map = RidiQuickActionReceiver.parseAppProfilesMap(cr, global);
++        if (map.isEmpty()) {
++            showEinkDialog(new AlertDialog.Builder(this)
++                    .setTitle("앱별 E-Ink 프로필 관리")
++                    .setMessage("저장된 앱별 프로필이 없습니다.\n\n앱을 연 상태에서 상단 퀵바의 [E-Ink] 버튼을 누르면 해당 앱에 맞춘 리프레시 모드·대비·배경 표백·DPI를 바로 저장할 수 있습니다.")
++                    .setPositiveButton(android.R.string.ok, null));
++            return;
++        }
++        final PackageManager pm = getPackageManager();
++        final List<String> pkgs = new ArrayList<>(map.keySet());
++        final String[] labels = new String[pkgs.size()];
++        final String[] modeNames = {"일반", "Regal", "DU", "A2"};
++        for (int i = 0; i < pkgs.size(); i++) {
++            final String pkg = pkgs.get(i);
++            CharSequence appLabel = pkg;
++            try {
++                final ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
++                appLabel = pm.getApplicationLabel(ai);
++            } catch (PackageManager.NameNotFoundException ignored) {
++            }
++            final int[] p = map.get(pkg);
++            final StringBuilder detail = new StringBuilder();
++            detail.append(appLabel).append("\n  ")
++                    .append(modeNames[Math.max(0, Math.min(3, p[0]))])
++                    .append(" · 어두운색 ").append(p[1])
++                    .append(" · 표백 ").append(p[2]);
++            if (p[5] > 0) detail.append(" · 필터 ").append(p[5]).append("ms");
++            if (p[7] > 0) detail.append(" · ").append(p[7]).append("dpi");
++            labels[i] = detail.toString();
++        }
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle("앱별 E-Ink 프로필 (탭하여 초기화)")
++                .setItems(labels, (dialog, which) -> {
++                    final String targetPkg = pkgs.get(which);
++                    map.remove(targetPkg);
++                    RidiQuickActionReceiver.saveAppProfilesMap(cr, map);
++                    refreshCurrentView(false);
++                    Toast.makeText(this, "앱 프로필이 초기화되었습니다.",
++                            Toast.LENGTH_SHORT).show();
+                 })
+-                .show();
++                .setNeutralButton("전체 초기화", (dialog, which) -> {
++                    Settings.System.putString(cr,
++                            RidiQuickActionReceiver.SETTING_EINK_APP_PROFILES, "");
++                    refreshCurrentView(false);
++                    Toast.makeText(this, "모든 앱 E-Ink 프로필을 초기화했습니다.",
++                            Toast.LENGTH_SHORT).show();
++                })
++                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
 +    private void showNavOrderSettings(boolean resetScroll) {
@@ -77313,8 +78530,7 @@ index 6d48c45..c2a2202 100644
 +                        RidiBarSettings.setNavBarOrder(getContentResolver(), updated);
 +                        showNavOrderSettings(false);
 +                    }
-                 })
--                .show();
++                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -77474,7 +78690,7 @@ index 6d48c45..c2a2202 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2405,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2493,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -77487,7 +78703,7 @@ index 6d48c45..c2a2202 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2433,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2521,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
@@ -79978,10 +81194,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..4f80e9a
+index 0000000..74527eb
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,117 @@
+@@ -0,0 +1,322 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -79989,15 +81205,20 @@ index 0000000..4f80e9a
 + */
 +package com.android.settings.ridi;
 +
++import android.app.ActivityManager;
 +import android.content.BroadcastReceiver;
 +import android.content.ContentResolver;
 +import android.content.Context;
 +import android.content.Intent;
++import android.content.pm.PackageManager;
 +import android.os.PowerManager;
 +import android.os.SystemClock;
 +import android.os.SystemProperties;
 +import android.provider.Settings;
 +import android.view.SurfaceControl;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
 +
 +/**
 + * Privileged quick-action bridge for system launcher controls (frontlight toggle,
@@ -80016,6 +81237,29 @@ index 0000000..4f80e9a
 +    public static final String ACTION_SET_REFRESH_WAVEFORM =
 +            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
 +    public static final String EXTRA_REFRESH_WAVEFORM = "waveform";
++    public static final String ACTION_SET_EINK_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_EINK_PROFILE";
++    public static final String ACTION_RESTART_APP =
++            "com.android.settings.ridi.ACTION_RESTART_APP";
++    public static final String EXTRA_EINK_PKG = "pkg";
++    public static final String EXTRA_EINK_PROFILE = "profile";
++    public static final String EXTRA_EINK_RESET = "reset";
++    public static final String EXTRA_EINK_APPLY_NOW = "apply_now";
++    public static final String EXTRA_EINK_REFRESH_NOW = "refresh_now";
++
++    static final String SETTING_EINK_GLOBAL_PROFILE = "ridi_eink_global_profile";
++    static final String SETTING_EINK_APP_PROFILES = "ridi_eink_app_profiles";
++    static final String SETTING_AUTO_REFRESH_COUNT = "ridi_auto_full_refresh_count";
++    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
++    private static final String PROP_ACTIVE_MODE = "sys.ridi.epd.active_mode";
++    private static final String PROP_DARK_ENHANCE = "sys.ridi.epd.dark_enhance";
++    private static final String PROP_LIGHT_FILTER = "sys.ridi.epd.light_filter";
++    private static final String PROP_DITHER_MODE = "sys.ridi.epd.dither_mode";
++    private static final String PROP_AUTO_REFRESH = "sys.ridi.epd.auto_refresh_count";
++    private static final String PROP_ANIM_FILTER = "sys.ridi.epd.anim_filter_ms";
++    private static final String PROP_TEXT_BOLD = "sys.ridi.epd.text_boldness";
++
++    private static final int EINK_PROFILE_FIELDS = 8;
 +
 +    private static final String SETTING_LAST_ON = "ridi_frontlight_last_on";
 +    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
@@ -80043,13 +81287,7 @@ index 0000000..4f80e9a
 +                RidiFrontlightController.setBrightness(cr, restore);
 +            }
 +        } else if (ACTION_FULL_REFRESH.equals(action)) {
-+            final int serial = SystemProperties.getInt("sys.ridi.epd.full_refresh_seq", 0) + 1;
-+            SystemProperties.set("sys.ridi.epd.full_refresh_seq",
-+                    Integer.toString(serial == 0 ? 1 : serial));
-+            try {
-+                SurfaceControl.class.getMethod("requestEinkWakeRefresh").invoke(null);
-+            } catch (Throwable ignored) {
-+            }
++            triggerFullRefresh();
 +        } else if (ACTION_SLEEP_NOW.equals(action)) {
 +            final PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
 +            if (pm != null) {
@@ -80096,7 +81334,190 @@ index 0000000..4f80e9a
 +                SystemProperties.set(PROP_REFRESH_WAVEFORM, Integer.toString(next));
 +            } catch (RuntimeException ignored) {
 +            }
++        } else if (ACTION_SET_EINK_PROFILE.equals(action)) {
++            handleSetEinkProfile(cr, intent);
++        } else if (ACTION_RESTART_APP.equals(action)) {
++            handleRestartApp(context, intent.getStringExtra(EXTRA_EINK_PKG));
 +        }
++    }
++
++    private static void triggerFullRefresh() {
++        final int serial = SystemProperties.getInt("sys.ridi.epd.full_refresh_seq", 0) + 1;
++        SystemProperties.set("sys.ridi.epd.full_refresh_seq",
++                Integer.toString(serial == 0 ? 1 : serial));
++        try {
++            SurfaceControl.class.getMethod("requestEinkWakeRefresh").invoke(null);
++        } catch (Throwable ignored) {
++        }
++    }
++
++    private static void handleSetEinkProfile(ContentResolver cr, Intent intent) {
++        final String rawPkg = intent.getStringExtra(EXTRA_EINK_PKG);
++        final String pkg = rawPkg != null ? rawPkg.trim() : "";
++        final boolean reset = intent.getBooleanExtra(EXTRA_EINK_RESET, false);
++        final boolean applyNow = intent.getBooleanExtra(EXTRA_EINK_APPLY_NOW, true);
++        final boolean refreshNow = intent.getBooleanExtra(EXTRA_EINK_REFRESH_NOW, false);
++
++        final int[] global = loadGlobalProfile(cr);
++        final Map<String, int[]> appMap = parseAppProfilesMap(cr, global);
++        if (pkg.isEmpty()) {
++            final int[] next = reset
++                    ? new int[]{0, 0, 0, 0, 5, 0, -1, 0}
++                    : parseEinkProfile(intent.getStringExtra(EXTRA_EINK_PROFILE), global);
++            next[7] = 0;
++            Settings.System.putString(cr, SETTING_EINK_GLOBAL_PROFILE, formatEinkProfile(next));
++            Settings.System.putInt(cr, SETTING_AUTO_REFRESH_COUNT, next[4]);
++            if (applyNow) {
++                final String fg = SystemProperties.get(PROP_FG_PKG, "").trim();
++                if (fg.isEmpty() || !appMap.containsKey(fg)) {
++                    applyEinkProperties(next);
++                }
++            }
++        } else {
++            if (reset) {
++                appMap.remove(pkg);
++                saveAppProfilesMap(cr, appMap);
++                if (applyNow) {
++                    final String fg = SystemProperties.get(PROP_FG_PKG, "").trim();
++                    if (fg.isEmpty() || pkg.equals(fg)) {
++                        applyEinkProperties(global);
++                    }
++                }
++            } else {
++                final int[] existing = appMap.containsKey(pkg) ? appMap.get(pkg) : global;
++                final int[] next = parseEinkProfile(intent.getStringExtra(EXTRA_EINK_PROFILE), existing);
++                appMap.put(pkg, next);
++                saveAppProfilesMap(cr, appMap);
++                if (applyNow) {
++                    applyEinkProperties(next);
++                }
++            }
++        }
++        if (refreshNow) {
++            triggerFullRefresh();
++        }
++    }
++
++    private static void handleRestartApp(Context context, String rawPkg) {
++        final String pkg = rawPkg != null ? rawPkg.trim() : "";
++        if (pkg.isEmpty() || "android".equals(pkg)
++                || "com.android.systemui".equals(pkg)
++                || "com.android.settings".equals(pkg)
++                || pkg.startsWith("com.android.providers.")) {
++            return;
++        }
++        final ActivityManager am =
++                (ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE);
++        if (am != null) {
++            try {
++                am.forceStopPackage(pkg);
++            } catch (Throwable ignored) {
++            }
++        }
++        final PackageManager pm = context.getPackageManager();
++        if (pm != null) {
++            final Intent launch = pm.getLaunchIntentForPackage(pkg);
++            if (launch != null) {
++                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
++                try {
++                    context.startActivity(launch);
++                } catch (Throwable ignored) {
++                }
++            }
++        }
++    }
++
++    static int[] loadGlobalProfile(ContentResolver cr) {
++        final int legacyAuto = clamp(Settings.System.getInt(
++                cr, SETTING_AUTO_REFRESH_COUNT, 5), 0, 50);
++        final String raw = Settings.System.getString(cr, SETTING_EINK_GLOBAL_PROFILE);
++        final int[] profile = parseEinkProfile(raw, new int[]{0, 0, 0, 0, legacyAuto, 0, -1, 0});
++        if (raw == null || raw.trim().isEmpty()) {
++            profile[4] = legacyAuto;
++        }
++        return profile;
++    }
++
++    static int[] parseEinkProfile(String raw, int[] fallback) {
++        final int[] out = fallback.clone();
++        if (raw == null || raw.trim().isEmpty()) {
++            return out;
++        }
++        final String[] parts = raw.split(",");
++        for (int i = 0; i < Math.min(parts.length, EINK_PROFILE_FIELDS); i++) {
++            try {
++                out[i] = Integer.parseInt(parts[i].trim());
++            } catch (NumberFormatException ignored) {
++            }
++        }
++        out[0] = clamp(out[0], 0, 3);
++        out[1] = clamp(out[1], 0, 5);
++        out[2] = clamp(out[2], 0, 5);
++        out[3] = clamp(out[3], 0, 3);
++        out[4] = clamp(out[4], 0, 50);
++        out[5] = clamp(out[5], 0, 500);
++        out[6] = clamp(out[6], -1, 3);
++        out[7] = (out[7] >= 120 && out[7] <= 480) ? out[7] : 0;
++        return out;
++    }
++
++    static String formatEinkProfile(int[] p) {
++        return p[0] + "," + p[1] + "," + p[2] + "," + p[3] + ","
++                + p[4] + "," + p[5] + "," + p[6] + "," + p[7];
++    }
++
++    static Map<String, int[]> parseAppProfilesMap(ContentResolver cr, int[] fallback) {
++        final LinkedHashMap<String, int[]> map = new LinkedHashMap<>();
++        final String raw = Settings.System.getString(cr, SETTING_EINK_APP_PROFILES);
++        if (raw == null || raw.trim().isEmpty()) {
++            return map;
++        }
++        for (String entry : raw.split(";")) {
++            final int eq = entry.indexOf('=');
++            if (eq <= 0 || eq >= entry.length() - 1) {
++                continue;
++            }
++            final String pkg = entry.substring(0, eq).trim();
++            final String vals = entry.substring(eq + 1).trim();
++            if (!pkg.isEmpty() && !vals.isEmpty()) {
++                map.put(pkg, parseEinkProfile(vals, fallback));
++            }
++        }
++        return map;
++    }
++
++    static void saveAppProfilesMap(ContentResolver cr, Map<String, int[]> map) {
++        final StringBuilder sb = new StringBuilder();
++        for (Map.Entry<String, int[]> e : map.entrySet()) {
++            if (sb.length() > 0) {
++                sb.append(';');
++            }
++            sb.append(e.getKey()).append('=').append(formatEinkProfile(e.getValue()));
++        }
++        Settings.System.putString(cr, SETTING_EINK_APP_PROFILES, sb.toString());
++    }
++
++    static void applyEinkProperties(int[] profile) {
++        setPropSafe(PROP_ACTIVE_MODE, Integer.toString(profile[0]));
++        setPropSafe(PROP_DARK_ENHANCE, Integer.toString(profile[1]));
++        setPropSafe(PROP_LIGHT_FILTER, Integer.toString(profile[2]));
++        setPropSafe(PROP_DITHER_MODE, Integer.toString(profile[3]));
++        setPropSafe(PROP_AUTO_REFRESH, Integer.toString(profile[4]));
++        setPropSafe(PROP_ANIM_FILTER, Integer.toString(profile[5]));
++        setPropSafe(PROP_TEXT_BOLD, Integer.toString(profile[6]));
++    }
++
++    private static void setPropSafe(String key, String value) {
++        try {
++            if (!value.equals(SystemProperties.get(key, ""))) {
++                SystemProperties.set(key, value);
++            }
++        } catch (RuntimeException ignored) {
++        }
++    }
++
++    private static int clamp(int v, int min, int max) {
++        return v < min ? min : (v > max ? max : v);
 +    }
 +}
 diff --git a/packages/inputmethods/LatinIME/java/Android.mk b/packages/inputmethods/LatinIME/java/Android.mk
@@ -81261,10 +82682,10 @@ index 119d92c..7e52f2d 100644
          PLOG(ERROR) << getId() << " failed to mount " << mDevPath;
          return -EIO;
 diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..64e7690 100644
+index ed65de8..79bfd32 100644
 --- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 +++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-@@ -29,12 +29,14 @@
+@@ -29,12 +29,15 @@
  
  #include <fcntl.h>
  #include <errno.h>
@@ -81272,6 +82693,7 @@ index ed65de8..64e7690 100644
  #include <sys/ioctl.h>
  #include <stdint.h>
  #include <stdio.h>
++#include <math.h>
  #include <string.h>
  #include <stdlib.h>
  #include <time.h>
@@ -81279,7 +82701,7 @@ index ed65de8..64e7690 100644
  #include <algorithm>
  #include <pthread.h>
  
-@@ -125,12 +127,14 @@ struct fb_context_t {
+@@ -125,12 +128,14 @@ struct fb_context_t {
      int32_t epdc_sleep_barrier_result;
      bool epdc_damage_valid;
      bool epdc_damage_none;
@@ -81294,7 +82716,7 @@ index ed65de8..64e7690 100644
      int epdc_pending_damage_left;
      int epdc_pending_damage_top;
      int epdc_pending_damage_width;
-@@ -139,6 +143,12 @@ struct fb_context_t {
+@@ -139,6 +144,16 @@ struct fb_context_t {
      int epdc_update_policy;
      /* Whether the one full panel refresh after boot has been submitted. */
      bool epdc_boot_refresh_done;
@@ -81303,11 +82725,74 @@ index ed65de8..64e7690 100644
 +    bool epdc_fence_mode;
 +    int epdc_release_fence_fd;
 +    int epdc_last_post_fence_fd;
++    int epdc_lut_dark;
++    int epdc_lut_light;
++    bool epdc_lut_valid;
++    long long epdc_last_submit_ms;
 +    int epdc_last_post_page;
      /*
       * Framebuffer page the EPDC is scanning, or -1 when unknown. Only this
       * device instance pans the panel (HWC posts both its own canvas and
-@@ -533,8 +543,18 @@ static bool clip_epdc_region(epdc_region_t* region, int width, int height)
+@@ -273,6 +288,58 @@ static unsigned int decode_eink_flags(int policy)
+     return flags;
+ }
+ 
++static int map_active_eink_waveform(int active_mode)
++{
++    switch (active_mode) {
++    case 1: return E70Q10_WAVEFORM_REAGL;
++    case 2: return E70Q10_WAVEFORM_DU;
++    case 3: return E70Q10_WAVEFORM_A2;
++    default: return E70Q10_WAVEFORM_AUTO;
++    }
++}
++
++static bool sync_eink_lut_if_needed(fb_context_t* ctx, int fb_fd,
++        int dark_enhance, int light_filter)
++{
++    if (dark_enhance < 0) dark_enhance = 0;
++    if (dark_enhance > 5) dark_enhance = 5;
++    if (light_filter < 0) light_filter = 0;
++    if (light_filter > 5) light_filter = 5;
++    if (dark_enhance == 0 && light_filter == 0) {
++        return false;
++    }
++    if (!ctx->epdc_lut_valid || ctx->epdc_lut_dark != dark_enhance ||
++            ctx->epdc_lut_light != light_filter) {
++        const int black_clip = dark_enhance * 14;
++        int white_clip = 255 - light_filter * 16;
++        if (white_clip <= black_clip + 8) {
++            white_clip = black_clip + 8;
++        }
++        const float gamma = 1.0f + dark_enhance * 0.22f;
++        struct mxcfb_e70q10_lut lut_req;
++        for (int i = 0; i < 256; ++i) {
++            if (i <= black_clip) {
++                lut_req.lut[i] = 0;
++            } else if (i >= white_clip) {
++                lut_req.lut[i] = 255;
++            } else {
++                const float t = (float)(i - black_clip) / (float)(white_clip - black_clip);
++                long v = lroundf(powf(t, gamma) * 255.0f);
++                if (v < 0) v = 0;
++                if (v > 255) v = 255;
++                lut_req.lut[i] = (uint8_t)v;
++            }
++        }
++        if (ioctl(fb_fd, MXCFB_E70Q10_SET_LUT, &lut_req) < 0) {
++            return false;
++        }
++        ctx->epdc_lut_dark = dark_enhance;
++        ctx->epdc_lut_light = light_filter;
++        ctx->epdc_lut_valid = true;
++    }
++    return ctx->epdc_lut_valid;
++}
++
+ static uint32_t next_epdc_update_marker()
+ {
+     uint32_t marker;
+@@ -533,8 +600,18 @@ static bool clip_epdc_region(epdc_region_t* region, int width, int height)
      return region->width > 0 && region->height > 0;
  }
  
@@ -81327,7 +82812,7 @@ index ed65de8..64e7690 100644
  {
      if (!ctx->epdc_pending_damage_valid) {
          ctx->epdc_pending_damage_left = damage.left;
-@@ -542,9 +562,13 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
+@@ -542,9 +619,13 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
          ctx->epdc_pending_damage_width = damage.width;
          ctx->epdc_pending_damage_height = damage.height;
          ctx->epdc_pending_damage_valid = true;
@@ -81341,7 +82826,7 @@ index ed65de8..64e7690 100644
      const int right = std::max(
              ctx->epdc_pending_damage_left + ctx->epdc_pending_damage_width,
              damage.left + damage.width);
-@@ -564,6 +588,7 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
+@@ -564,6 +645,7 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
  static void clear_pending_epdc_damage(fb_context_t* ctx)
  {
      ctx->epdc_pending_damage_valid = false;
@@ -81349,7 +82834,7 @@ index ed65de8..64e7690 100644
      ctx->epdc_pending_damage_left = 0;
      ctx->epdc_pending_damage_top = 0;
      ctx->epdc_pending_damage_width = 0;
-@@ -1152,13 +1177,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1152,13 +1234,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       */
      /* A logical first/full redraw is not a physical panel cleanup. */
      bool panel_cleanup = requested_full_refresh || boot_refresh ||
@@ -81366,7 +82851,7 @@ index ed65de8..64e7690 100644
              !sleep_request;
      const bool explicit_damage = ctx->epdc_damage_valid;
      const bool explicit_no_damage = ctx->epdc_damage_none;
-@@ -1196,8 +1222,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1196,8 +1279,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       * if this frame later fails so stale coordinates cannot leak into another
       * SurfaceFlinger frame.
       */
@@ -81377,7 +82862,7 @@ index ed65de8..64e7690 100644
  
      if (explicit_policy && (update_policy & EINK_POLICY_DISABLE) != 0) {
          // Do not advance the shadow: it represents the last frame submitted
-@@ -1214,7 +1242,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1214,7 +1299,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
      const bool pending_damage_before_post =
              ctx->epdc_pending_damage_valid;
      if (explicit_damage)
@@ -81386,7 +82871,7 @@ index ed65de8..64e7690 100644
  
      if (ctx->epdc_shadow_size != frame_size) {
          free(ctx->epdc_shadow);
-@@ -1245,7 +1273,12 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1245,7 +1330,12 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          const unsigned long accumulated_area =
                  (unsigned long)accumulated_damage.width *
                  accumulated_damage.height;
@@ -81400,7 +82885,7 @@ index ed65de8..64e7690 100644
                  accumulated_area * 100 >=
                  (unsigned long)width * height * EPDC_FULL_AREA_PERCENT;
  
-@@ -1411,7 +1444,36 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1411,7 +1501,58 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          full_refresh = true;
      }
  
@@ -81434,11 +82919,33 @@ index ed65de8..64e7690 100644
 +        }
 +    }
 +
++    if (!panel_cleanup && !sleep_request && !full_refresh &&
++            ctx->epdc_shadow_valid && region_count > 0) {
++        unsigned long changed_pixels = 0;
++        for (int i = 0; i < region_count; ++i) {
++            changed_pixels += (unsigned long)regions[i].width * regions[i].height;
++        }
++        const unsigned long panel_pixels = (unsigned long)width * height;
++        char anim_str[PROPERTY_VALUE_MAX];
++        property_get("sys.ridi.epd.anim_filter_ms", anim_str, "0");
++        int anim_filter_ms = (int)strtol(anim_str, NULL, 10);
++        if (anim_filter_ms > 500) anim_filter_ms = 500;
++        if (anim_filter_ms > 0 && changed_pixels * 100 < panel_pixels * 40 &&
++                ctx->epdc_last_submit_ms > 0 &&
++                (monotonic_millis() - ctx->epdc_last_submit_ms) < anim_filter_ms) {
++            /*
++             * Hold pending damage & previous shadow so accumulated frames merge
++             * cleanly when the animation filter interval elapses.
++             */
++            return;
++        }
++    }
++
 +    /* A real cleanup is always one full refresh over the entire glass. */
      if (panel_cleanup) {
          regions[0].left = 0;
          regions[0].top = 0;
-@@ -1421,7 +1483,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1421,7 +1562,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          /* A failed ioctl must leave the next post on the same cleanup path. */
          ctx->epdc_shadow_valid = false;
          full_refresh = true;
@@ -81446,8 +82953,14 @@ index ed65de8..64e7690 100644
      }
  
      /*
-@@ -1462,7 +1523,20 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1460,19 +1600,70 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+      *   3. ordinary system-default redraws use AUTO, including framework FULL
+      *      metadata that is not an explicit application cleanup.
       */
++    char active_mode_str[PROPERTY_VALUE_MAX];
++    property_get("sys.ridi.epd.active_mode", active_mode_str, "0");
++    const int active_mode = (int)strtol(active_mode_str, NULL, 10);
++
      int waveform;
      if (panel_cleanup) {
 -        waveform = E70Q10_WAVEFORM_GC16;
@@ -81465,10 +82978,56 @@ index ed65de8..64e7690 100644
 +                waveform = E70Q10_WAVEFORM_GC16;
 +                break;
 +        }
++    } else if (!sleep_request && active_mode >= 1 && active_mode <= 3 &&
++            !(policy_full && policy_app)) {
++        waveform = map_active_eink_waveform(active_mode);
      } else if (policy_app) {
          waveform = decode_eink_waveform(update_policy);
      } else {
-@@ -1501,7 +1575,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+-        waveform = E70Q10_WAVEFORM_AUTO;
++        waveform = map_active_eink_waveform(active_mode);
+     }
+     /* First-frame/forced safety remains FULL even if a caller asks PARTIAL. */
+     const int update_mode = full_refresh ?
+             UPDATE_MODE_FULL : UPDATE_MODE_PARTIAL;
+-    const unsigned int update_flags = explicit_policy ?
++    unsigned int update_flags = explicit_policy ?
+             decode_eink_flags(update_policy) : 0;
++    if (!sleep_request) {
++        char dark_str[PROPERTY_VALUE_MAX];
++        char light_str[PROPERTY_VALUE_MAX];
++        property_get("sys.ridi.epd.dark_enhance", dark_str, "0");
++        property_get("sys.ridi.epd.light_filter", light_str, "0");
++        const int dark_enhance = (int)strtol(dark_str, NULL, 10);
++        const int light_filter = (int)strtol(light_str, NULL, 10);
++        if (sync_eink_lut_if_needed(ctx, m->framebuffer->fd,
++                dark_enhance, light_filter)) {
++            update_flags |= EPDC_FLAG_USE_CMAP;
++        }
++        if (!panel_cleanup) {
++            char dither_str[PROPERTY_VALUE_MAX];
++            property_get("sys.ridi.epd.dither_mode", dither_str, "0");
++            const int dither_mode = (int)strtol(dither_str, NULL, 10);
++            if (dither_mode == 1) {
++                update_flags = (update_flags & ~(EPDC_FLAG_USE_DITHERING_Y1 |
++                        EPDC_FLAG_FORCE_MONOCHROME)) | EPDC_FLAG_USE_DITHERING_Y4;
++            } else if (dither_mode == 2) {
++                update_flags = (update_flags & ~(EPDC_FLAG_USE_DITHERING_Y4 |
++                        EPDC_FLAG_FORCE_MONOCHROME)) | EPDC_FLAG_USE_DITHERING_Y1;
++            } else if (dither_mode == 3) {
++                update_flags = (update_flags & ~(EPDC_FLAG_USE_DITHERING_Y1 |
++                        EPDC_FLAG_USE_DITHERING_Y4)) | EPDC_FLAG_FORCE_MONOCHROME;
++            } else if (waveform == E70Q10_WAVEFORM_A2 &&
++                    (update_flags & (EPDC_FLAG_USE_DITHERING_Y1 |
++                        EPDC_FLAG_FORCE_MONOCHROME)) == 0) {
++                update_flags |= EPDC_FLAG_FORCE_MONOCHROME;
++            }
++        }
++    }
+     struct mxcfb_e70q10_source_bounds source_bounds;
+     memset(&source_bounds, 0, sizeof(source_bounds));
+     source_bounds.fb_offset = m->info.yoffset * m->finfo.line_length;
+@@ -1501,7 +1692,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
                  // The strict sleep barrier owns tagged markers. A legacy WAIT here
                  // consumes the marker before that barrier can find it (ENOENT).
                  waveform, update_mode, (wait_for_complete && !sleep_request) ? 1 : 0,
@@ -81477,7 +83036,7 @@ index ed65de8..64e7690 100644
          if (update_result < 0) {
              all_submitted = false;
          } else if (marker != 0 && sleep_marker_count <
-@@ -1509,8 +1583,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1509,8 +1700,16 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
              sleep_markers[sleep_marker_count++] = marker;
          }
      }
@@ -81490,10 +83049,12 @@ index ed65de8..64e7690 100644
 +
 +    if (panel_cleanup)
 +        ctx->epdc_pending_cleanup = false;
++
++    ctx->epdc_last_submit_ms = monotonic_millis();
  
      record_sleep_submit(ctx, update_policy, sleep_markers,
              sleep_marker_count);
-@@ -1669,6 +1749,38 @@ static int build_sleep_overlay_regions(const bool* dirty_tiles, int cols,
+@@ -1669,6 +1868,38 @@ static int build_sleep_overlay_regions(const bool* dirty_tiles, int cols,
      return region_count;
  }
  
@@ -81532,7 +83093,7 @@ index ed65de8..64e7690 100644
  static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
          const ridi_eink_sleep_overlay* overlay)
  {
-@@ -1821,6 +1933,19 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
+@@ -1821,6 +2052,19 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
          return 0;
      }
  
@@ -81552,7 +83113,7 @@ index ed65de8..64e7690 100644
      /* The framebuffer is write-combined: write only, never read back. */
      for (int source_y = overlay->alpha_top;
              source_y < overlay->alpha_bottom; ++source_y) {
-@@ -1945,6 +2070,16 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
+@@ -1945,6 +2189,16 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
      return 0;
  }
  
@@ -81569,7 +83130,7 @@ index ed65de8..64e7690 100644
  static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
  {
      if (private_handle_t::validate(buffer) < 0)
-@@ -1996,6 +2131,15 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -1996,6 +2250,15 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
      }
  
      {
@@ -81585,7 +83146,7 @@ index ed65de8..64e7690 100644
          m->info.activate = FB_ACTIVATE_VBL;
          m->info.xoffset = 0;
          m->info.yoffset = page * E70Q10_FB_HEIGHT;
-@@ -2012,6 +2156,18 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -2012,6 +2275,18 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
          if (ctx->epdc_display == true) {
              epdc_refresh(ctx, m,
                      reinterpret_cast<const unsigned char*>(hnd->base));
@@ -81604,7 +83165,7 @@ index ed65de8..64e7690 100644
          }
  
          m->currentBuffer = buffer;
-@@ -2264,6 +2420,15 @@ static int fb_close(struct hw_device_t *dev)
+@@ -2264,6 +2539,15 @@ static int fb_close(struct hw_device_t *dev)
  {
      fb_context_t* ctx = (fb_context_t*)dev;
      if (ctx) {
@@ -81620,7 +83181,7 @@ index ed65de8..64e7690 100644
          free(ctx->epdc_shadow);
          free(ctx->epdc_scan);
          pthread_mutex_destroy(&ctx->epdc_sleep_lock);
-@@ -2284,6 +2449,9 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -2284,6 +2568,9 @@ int fb_device_open(hw_module_t const* module, const char* name,
          /* Which page the panel scans is unknown until this instance pans it. */
          dev->epdc_scan_page = -1;
          dev->epdc_update_policy = -1;
@@ -81630,7 +83191,7 @@ index ed65de8..64e7690 100644
  
          /* initialize the procs */
          dev->device.common.tag = HARDWARE_DEVICE_TAG;
-@@ -2299,12 +2467,25 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -2299,12 +2586,25 @@ int fb_device_open(hw_module_t const* module, const char* name,
                  reinterpret_cast<void*>(fb_getEinkSleepSubmitSequence);
          dev->device.reserved_proc[2] =
                  reinterpret_cast<void*>(fb_submitEinkSleepOverlay);
@@ -82075,7 +83636,7 @@ index cc9b82a0..76bbff77 100644
  		soc->used_sleep_model = true;
  		ridi_stock_finish(soc, s, now);
 diff --git a/vendor/nxp-opensource/kernel_imx/drivers/video/fbdev/mxc/mxc_epdc_fb.c b/vendor/nxp-opensource/kernel_imx/drivers/video/fbdev/mxc/mxc_epdc_fb.c
-index 802c702d..49131c2d 100644
+index 802c702d..10db37bd 100644
 --- a/vendor/nxp-opensource/kernel_imx/drivers/video/fbdev/mxc/mxc_epdc_fb.c
 +++ b/vendor/nxp-opensource/kernel_imx/drivers/video/fbdev/mxc/mxc_epdc_fb.c
 @@ -60,6 +60,9 @@
@@ -82747,7 +84308,31 @@ index 802c702d..49131c2d 100644
  	    fb_data->deferred_latest_snapshot.refs ||
  	    fb_data->deferred_latest_desc ||
  	    work_busy(&fb_data->epdc_intr_work) ||
-@@ -6069,6 +6522,97 @@ static int mxc_epdc_fb_ioctl(struct fb_info *info, unsigned int cmd,
+@@ -5962,6 +6415,23 @@ static int mxc_epdc_fb_ioctl(struct fb_info *info, unsigned int cmd,
+ 			ret = e70q10_set_source_bounds(fb_data, &bounds);
+ 			break;
+ 		}
++	case MXCFB_E70Q10_SET_LUT:
++		{
++			struct mxcfb_e70q10_lut lut_data;
++
++			if (copy_from_user(&lut_data, argp, sizeof(lut_data)))
++				return -EFAULT;
++			mutex_lock(&fb_data->pxp_mutex);
++			if (fb_data->pxp_conf.proc_data.lut_map) {
++				memcpy(fb_data->pxp_conf.proc_data.lut_map,
++				       lut_data.lut, 256);
++				fb_data->pxp_conf.proc_data.lut_map_updated = true;
++			} else {
++				ret = -ENOMEM;
++			}
++			mutex_unlock(&fb_data->pxp_mutex);
++			break;
++		}
+ 	case MXCFB_SEND_UPDATE:
+ 		{
+ 			struct mxcfb_update_data upd_data;
+@@ -6069,6 +6539,97 @@ static int mxc_epdc_fb_ioctl(struct fb_info *info, unsigned int cmd,
  								     &barrier);
  			break;
  		}
@@ -82845,7 +84430,7 @@ index 802c702d..49131c2d 100644
  
  	default:
  		break;
-@@ -6169,6 +6713,9 @@ static int mxc_epdc_fb_flush_updates(struct mxc_epdc_fb_data *fb_data)
+@@ -6169,6 +6730,9 @@ static int mxc_epdc_fb_flush_updates(struct mxc_epdc_fb_data *fb_data)
  		fb_data->waiting_for_idle = false;
  	}
  
@@ -82855,7 +84440,7 @@ index 802c702d..49131c2d 100644
  	mutex_unlock(&fb_data->queue_mutex);
  	return 0;
  }
-@@ -6304,6 +6851,9 @@ static int mxc_epdc_fb_pan_display(struct fb_var_screeninfo *var,
+@@ -6304,6 +6868,9 @@ static int mxc_epdc_fb_pan_display(struct fb_var_screeninfo *var,
  	fb_data->fb_offset = (var->yoffset * var->xres_virtual + var->xoffset)
  		* (var->bits_per_pixel) / 8;
  	fb_data->fb_source_generation++;
@@ -82865,7 +84450,7 @@ index 802c702d..49131c2d 100644
  	fb_data->source_bounds_valid = false;
  	if (fb_data->page_lifetime_diag) {
  		unsigned long page_flags;
-@@ -6932,6 +7482,17 @@ static void epdc_intr_work_func(struct work_struct *work)
+@@ -6932,6 +7499,17 @@ static void epdc_intr_work_func(struct work_struct *work)
  				fb_data->latest_completed_generation)
  				fb_data->latest_completed_generation =
  				fb_data->cur_update->update_desc->fb_source_generation;
@@ -82883,7 +84468,7 @@ index 802c702d..49131c2d 100644
  			/* Handle condition where WB & LUT are both complete */
  			if (wb_lut_done)
  				list_for_each_entry_safe(next_marker, temp,
-@@ -7564,9 +8125,12 @@ static ssize_t page_lifetime_stats_show(struct device *dev,
+@@ -7564,9 +8142,12 @@ static ssize_t page_lifetime_stats_show(struct device *dev,
  		(unsigned long long)fb_data->source_snapshot_bytes,
  		(unsigned long long)fb_data->source_snapshot_partial_copies);
  	len += scnprintf(buf + len, PAGE_SIZE - len,
@@ -82898,7 +84483,7 @@ index 802c702d..49131c2d 100644
  	mutex_unlock(&fb_data->queue_mutex);
  	return len;
  }
-@@ -7721,6 +8285,10 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
+@@ -7721,6 +8302,10 @@ int mxc_epdc_fb_probe(struct platform_device *pdev)
  	fb_data->page_lifetime_diag =
  		of_machine_is_compatible("ridi,e70q10");
  	spin_lock_init(&fb_data->fb_page_lock);
@@ -82909,7 +84494,7 @@ index 802c702d..49131c2d 100644
  
  	if (!fb_data->default_bpp)
  		fb_data->default_bpp = 16;
-@@ -8518,6 +9086,9 @@ static int mxc_epdc_fb_remove(struct platform_device *pdev)
+@@ -8518,6 +9103,9 @@ static int mxc_epdc_fb_remove(struct platform_device *pdev)
  
  	flush_workqueue(fb_data->epdc_submit_workqueue);
  	destroy_workqueue(fb_data->epdc_submit_workqueue);
@@ -82919,6 +84504,15 @@ index 802c702d..49131c2d 100644
  
  	if (fb_data->page_lifetime_stats_created)
  		device_remove_file(fb_data->info.dev,
+@@ -8996,7 +9584,7 @@ static int pxp_complete_update(struct mxc_epdc_fb_data *fb_data, u32 *hist_stat)
+ 		wait_for_completion(&fb_data->pxp_tx_cmpl);
+ 	}
+ 
+-	if ((fb_data->pxp_conf.proc_data.lut_transform & EPDC_FLAG_USE_CMAP) &&
++	if ((fb_data->pxp_conf.proc_data.lut_transform & PXP_LUT_USE_CMAP) &&
+ 		fb_data->pxp_conf.proc_data.lut_map_updated)
+ 		fb_data->pxp_conf.proc_data.lut_map_updated = false;
+ 
 diff --git a/vendor/nxp-opensource/kernel_imx/fs/Kconfig b/vendor/nxp-opensource/kernel_imx/fs/Kconfig
 index 20a8d95b..5cc3f289 100644
 --- a/vendor/nxp-opensource/kernel_imx/fs/Kconfig
@@ -82944,10 +84538,10 @@ index f207d430..f2db9450 100644
  obj-$(CONFIG_ISO9660_FS)	+= isofs/
  obj-$(CONFIG_HFSPLUS_FS)	+= hfsplus/ # Before hfs to find wrapped HFS+
 diff --git a/vendor/nxp-opensource/kernel_imx/include/uapi/linux/mxcfb.h b/vendor/nxp-opensource/kernel_imx/include/uapi/linux/mxcfb.h
-index 72e32468..2bf32160 100644
+index 72e32468..a43c1bfd 100644
 --- a/vendor/nxp-opensource/kernel_imx/include/uapi/linux/mxcfb.h
 +++ b/vendor/nxp-opensource/kernel_imx/include/uapi/linux/mxcfb.h
-@@ -234,10 +234,21 @@ struct mxcfb_buffer {
+@@ -234,10 +234,28 @@ struct mxcfb_buffer {
  #define MXCFB_GET_WORK_BUFFER		_IOWR('F', 0x34, unsigned long)
  #define MXCFB_DISABLE_EPDC_ACCESS	_IO('F', 0x35)
  #define MXCFB_ENABLE_EPDC_ACCESS	_IO('F', 0x36)
@@ -82966,6 +84560,13 @@ index 72e32468..2bf32160 100644
 +	_IOW('F', 0x3b, __u32)
 +#define MXCFB_E70Q10_GET_SOURCE_FENCE \
 +	_IOWR('F', 0x3c, struct mxcfb_e70q10_source_fence)
++
++struct mxcfb_e70q10_lut {
++	__u8 lut[256];
++};
++
++#define MXCFB_E70Q10_SET_LUT \
++	_IOW('F', 0x3d, struct mxcfb_e70q10_lut)
  
  // update screen interface.
  #define MXCFB_UPDATE_SCREEN	_IOW('F', 0x100, struct mxcfb_buffer)
