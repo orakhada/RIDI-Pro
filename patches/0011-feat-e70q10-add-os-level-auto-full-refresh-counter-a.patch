@@ -70323,7 +70323,7 @@ index b8e7d37c..3700cf9a 100644
  
      private void showFrontlightError() {
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
-index aa8a8056..27483baa 100644
+index aa8a8056..ba50c7cd 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
 @@ -9,8 +9,10 @@ import android.content.pm.PackageManager;
@@ -70337,10 +70337,52 @@ index aa8a8056..27483baa 100644
  import android.util.DisplayMetrics;
  import android.util.Log;
  import android.view.LayoutInflater;
-@@ -157,30 +159,84 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -151,36 +153,127 @@ public class ReaderRunningAppsActivity extends Activity {
+         }
+         final Set<Integer> protectedUids = new HashSet<>();
+         protectedUids.add(Process.myUid());
++        final Set<String> protectedPkgs = new HashSet<>();
++        protectedPkgs.add("android");
++        protectedPkgs.add("com.android.systemui");
+         final ResolveInfo home = pm.resolveActivityAsUser(
+                 new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+                 PackageManager.MATCH_DEFAULT_ONLY, user);
          if (home != null && home.activityInfo != null) {
              protectedUids.add(home.activityInfo.applicationInfo.uid);
++            protectedPkgs.add(home.activityInfo.packageName);
          }
++
++        final Map<String, Integer> recentRank = new HashMap<>();
++        final Map<String, Integer> recentTaskIds = new HashMap<>();
++        List<ActivityManager.RecentTaskInfo> recentTasks = null;
++        try {
++            recentTasks = mActivityManager.getRecentTasksForUser(
++                    20, ActivityManager.RECENT_IGNORE_UNAVAILABLE, user);
++        } catch (RuntimeException e) {
++            try {
++                recentTasks = mActivityManager.getRecentTasks(
++                        20, ActivityManager.RECENT_IGNORE_UNAVAILABLE);
++            } catch (RuntimeException ignored) {
++            }
++        }
++        if (recentTasks != null) {
++            int rank = 0;
++            for (ActivityManager.RecentTaskInfo task : recentTasks) {
++                String pkg = task.topActivity != null ? task.topActivity.getPackageName() : null;
++                if (pkg == null && task.baseIntent != null
++                        && task.baseIntent.getComponent() != null) {
++                    pkg = task.baseIntent.getComponent().getPackageName();
++                }
++                if (pkg != null && !protectedPkgs.contains(pkg) && launchable.contains(pkg)) {
++                    if (!recentRank.containsKey(pkg)) {
++                        recentRank.put(pkg, rank++);
++                    }
++                    if (!recentTaskIds.containsKey(pkg) && task.persistentId >= 0) {
++                        recentTaskIds.put(pkg, task.persistentId);
++                    }
++                }
++            }
++        }
 +
 +        final Set<String> protectedImePackages = new HashSet<>();
 +        protectedImePackages.add("com.android.inputmethod.latin");
@@ -70417,6 +70459,7 @@ index aa8a8056..27483baa 100644
 +        }
 +
          final List<AppEntry> entries = new ArrayList<>();
++        final Set<String> addedPkgs = new HashSet<>();
          for (Map.Entry<String, Integer> process : importance.entrySet()) {
              try {
 -                ApplicationInfo info = pm.getApplicationInfoAsUser(process.getKey(), 0, user);
@@ -70425,7 +70468,7 @@ index aa8a8056..27483baa 100644
                  // User-installed background apps are included even without a launcher icon.
                  // System daemons without an app entry are not user stop targets.
                  if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0
-@@ -188,8 +244,18 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -188,19 +281,69 @@ public class ReaderRunningAppsActivity extends Activity {
                  if ((info.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
                          || protectedUids.contains(info.uid)
                          || UserHandle.getAppId(info.uid) < Process.FIRST_APPLICATION_UID) continue;
@@ -70439,13 +70482,41 @@ index aa8a8056..27483baa 100644
 +                        }
 +                    }
 +                }
++                final Integer rankObj = recentRank.get(pkg);
++                final Integer taskObj = recentTaskIds.get(pkg);
                  entries.add(new AppEntry(info.packageName, info.loadLabel(pm).toString(),
 -                        info.loadIcon(pm), process.getValue(), user));
-+                        info.loadIcon(pm), process.getValue(), pssKb, user));
++                        info.loadIcon(pm), process.getValue(), pssKb, user,
++                        rankObj != null ? rankObj : Integer.MAX_VALUE,
++                        taskObj != null ? taskObj : -1));
++                addedPkgs.add(pkg);
              } catch (PackageManager.NameNotFoundException ignored) {
                  // The app may have been removed while the snapshot was collected.
              }
-@@ -201,6 +267,22 @@ public class ReaderRunningAppsActivity extends Activity {
+         }
++        // Also surface trimmed recent apps under low_ram so Recents works even if killed.
++        for (Map.Entry<String, Integer> recent : recentRank.entrySet()) {
++            final String pkg = recent.getKey();
++            if (addedPkgs.contains(pkg)) continue;
++            try {
++                final ApplicationInfo info = pm.getApplicationInfoAsUser(pkg, 0, user);
++                if ((info.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
++                        || protectedUids.contains(info.uid)
++                        || UserHandle.getAppId(info.uid) < Process.FIRST_APPLICATION_UID) continue;
++                final Integer taskObj = recentTaskIds.get(pkg);
++                entries.add(new AppEntry(info.packageName, info.loadLabel(pm).toString(),
++                        info.loadIcon(pm), Integer.MAX_VALUE, 0, user,
++                        recent.getValue(), taskObj != null ? taskObj : -1));
++                addedPkgs.add(pkg);
++            } catch (PackageManager.NameNotFoundException ignored) {
++            }
++        }
+         Collections.sort(entries, (a, b) -> {
++            int byRecent = Integer.compare(a.recentRank, b.recentRank);
++            if (byRecent != 0) return byRecent;
+             int byState = Integer.compare(a.importance, b.importance);
+             return byState != 0 ? byState : a.label.compareToIgnoreCase(b.label);
+         });
          return entries;
      }
  
@@ -70468,22 +70539,36 @@ index aa8a8056..27483baa 100644
      private void stopApp(AppEntry app) {
          stopApps(Collections.singletonList(app));
      }
-@@ -238,21 +320,51 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -216,6 +359,9 @@ public class ReaderRunningAppsActivity extends Activity {
+             for (AppEntry app : targets) {
+                 try {
+                     mActivityManager.forceStopPackageAsUser(app.packageName, app.user);
++                    if (app.taskId >= 0) {
++                        mActivityManager.removeTask(app.taskId);
++                    }
+                 } catch (RuntimeException e) {
+                     // Continue stopping the remaining apps if one stop fails.
+                     Log.w(TAG, "Unable to stop " + app.packageName, e);
+@@ -238,21 +384,57 @@ public class ReaderRunningAppsActivity extends Activity {
          final String label;
          final Drawable icon;
          final int importance;
 +        final int pssKb;
          final int user;
++        final int recentRank;
++        final int taskId;
  
 -        AppEntry(String packageName, String label, Drawable icon, int importance, int user) {
 +        AppEntry(String packageName, String label, Drawable icon, int importance, int pssKb,
-+                int user) {
++                int user, int recentRank, int taskId) {
              this.packageName = packageName;
              this.label = label;
              this.icon = icon;
              this.importance = importance;
 +            this.pssKb = pssKb;
              this.user = user;
++            this.recentRank = recentRank;
++            this.taskId = taskId;
          }
  
          String state() {
@@ -70492,7 +70577,9 @@ index aa8a8056..27483baa 100644
 -            if (importance >= RunningAppProcessInfo.IMPORTANCE_CACHED) return "캐시됨";
 -            return "백그라운드 실행 중";
 +            final String label;
-+            if (importance <= RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
++            if (importance == Integer.MAX_VALUE) {
++                label = "최근 사용";
++            } else if (importance <= RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
 +                label = "사용 중";
 +            } else if (importance <= RunningAppProcessInfo.IMPORTANCE_VISIBLE) {
 +                label = "화면에 표시 중";
@@ -70525,7 +70612,7 @@ index aa8a8056..27483baa 100644
          }
      }
  
-@@ -262,18 +374,23 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -262,18 +444,23 @@ public class ReaderRunningAppsActivity extends Activity {
          @Override public long getItemId(int position) { return position; }
          @Override
          public View getView(int position, View view, ViewGroup parent) {
@@ -70956,7 +71043,7 @@ index 1208be93..2c7b6c33 100644
          }
          return style;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
-index 2496889f..dc5693be 100644
+index 2496889f..8151be57 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 @@ -47,7 +47,6 @@ import android.os.Handler;
@@ -71056,8 +71143,30 @@ index 2496889f..dc5693be 100644
      }
  
      private boolean onHomeTouch(View v, MotionEvent event) {
+@@ -524,6 +524,21 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+     }
+ 
+     private void onRecentsClick(View v) {
++        if (android.os.SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++            final Intent intent = new Intent();
++            intent.setComponent(new ComponentName(getContext().getPackageName(),
++                    "com.android.systemui.ridi.ReaderRunningAppsActivity"));
++            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
++                    | Intent.FLAG_ACTIVITY_NO_ANIMATION
++                    | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
++                    | Intent.FLAG_ACTIVITY_SINGLE_TOP);
++            try {
++                getContext().startActivityAsUser(intent, UserHandle.CURRENT);
++            } catch (RuntimeException e) {
++                Log.w(TAG, "Could not open E-Ink recent apps", e);
++            }
++            return;
++        }
+         if (LatencyTracker.isEnabled(getContext())) {
+             LatencyTracker.getInstance(getContext()).onActionStart(
+                     LatencyTracker.ACTION_TOGGLE_RECENTS);
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
-index 48e0fefb..ca4408ba 100644
+index 48e0fefb..89575f19 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
 @@ -200,6 +200,7 @@ import com.android.systemui.recents.events.activity.UndockingTaskEvent;
@@ -71076,18 +71185,29 @@ index 48e0fefb..ca4408ba 100644
  
      /** The minimum delay in ms between reports of notification visibility. */
      private static final int VISIBILITY_REPORT_MIN_DELAY_MS = 500;
-@@ -831,6 +833,10 @@ public class StatusBar extends SystemUI implements DemoMode,
+@@ -831,6 +833,11 @@ public class StatusBar extends SystemUI implements DemoMode,
  
          Resources res = mContext.getResources();
          mNotificationShadeDisabled = res.getBoolean(R.bool.config_disableNotificationShade);
 +        if (mNotificationShadeDisabled
 +                || SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
 +            mTopQuickBarController = new ReaderTopQuickBarController(mContext);
++            mTopQuickBarController.setStatusBar(this);
 +        }
          if (res.getBoolean(R.bool.config_enableReaderScreensaver)) {
              mScreensaverController = new ReaderScreensaverController(mContext);
          }
-@@ -3767,6 +3773,9 @@ public class StatusBar extends SystemUI implements DemoMode,
+@@ -2247,6 +2254,9 @@ public class StatusBar extends SystemUI implements DemoMode,
+         mNotificationData.filterAndSort();
+ 
+         updateNotificationShade();
++        if (mTopQuickBarController != null) {
++            mTopQuickBarController.onNotificationsChanged();
++        }
+     }
+ 
+     public void requestNotificationUpdate() {
+@@ -3767,6 +3777,9 @@ public class StatusBar extends SystemUI implements DemoMode,
              String action = intent.getAction();
              if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(action)) {
                  KeyboardShortcuts.dismiss();
@@ -71097,7 +71217,7 @@ index 48e0fefb..ca4408ba 100644
                  if (mRemoteInputController != null) {
                      mRemoteInputController.closeRemoteInputs();
                  }
-@@ -3780,6 +3789,9 @@ public class StatusBar extends SystemUI implements DemoMode,
+@@ -3780,6 +3793,9 @@ public class StatusBar extends SystemUI implements DemoMode,
                  }
              }
              else if (Intent.ACTION_SCREEN_OFF.equals(action)) {
@@ -71107,7 +71227,7 @@ index 48e0fefb..ca4408ba 100644
                  finishBarAnimations();
                  resetUserExpandedStates();
              }
-@@ -5244,6 +5256,9 @@ public class StatusBar extends SystemUI implements DemoMode,
+@@ -5244,6 +5260,9 @@ public class StatusBar extends SystemUI implements DemoMode,
  
          @Override
          public void onStartedGoingToSleep() {
@@ -71117,6 +71237,55 @@ index 48e0fefb..ca4408ba 100644
              notifyHeadsUpGoingToSleep();
              dismissVolumeDialog();
              // The one-shot panel overlay covers SystemUI, including a currently
+@@ -7565,6 +7584,48 @@ public class StatusBar extends SystemUI implements DemoMode,
+         }
+     }
+ 
++    /** Dismiss a single notification from the top quick bar. */
++    public void dismissReaderNotification(StatusBarNotification sbn) {
++        if (sbn == null || mBarService == null) {
++            return;
++        }
++        try {
++            mBarService.onNotificationClear(
++                    sbn.getPackageName(), sbn.getTag(), sbn.getId(),
++                    sbn.getUser().getIdentifier());
++        } catch (Exception ignored) {
++        }
++    }
++
++    /** Launch a notification's contentIntent and clear it if auto-cancel is set. */
++    public boolean clickReaderNotification(StatusBarNotification sbn) {
++        if (sbn == null) {
++            return false;
++        }
++        final Notification n = sbn.getNotification();
++        final PendingIntent pi = n != null ? n.contentIntent : null;
++        if (pi == null) {
++            return false;
++        }
++        try {
++            pi.send();
++        } catch (PendingIntent.CanceledException e) {
++            return false;
++        }
++        try {
++            if (mBarService != null) {
++                mBarService.onNotificationClick(sbn.getKey());
++                if ((n.flags & Notification.FLAG_AUTO_CANCEL) != 0 && sbn.isClearable()) {
++                    mBarService.onNotificationClear(
++                            sbn.getPackageName(), sbn.getTag(), sbn.getId(),
++                            sbn.getUser().getIdentifier());
++                }
++            }
++        } catch (Exception ignored) {
++        }
++        return true;
++    }
++
+     @Override
+     public void startAssist(Bundle args) {
+         if (mAssistManager != null) {
 diff --git a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerConstants.java b/frameworks/base/services/core/java/com/android/server/am/ActivityManagerConstants.java
 index 6c3fe915..1d7bf460 100644
 --- a/frameworks/base/services/core/java/com/android/server/am/ActivityManagerConstants.java
@@ -73227,10 +73396,10 @@ index 00000000..640a8eba
 +}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..21c0c065
+index 00000000..cb7b76eb
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,1647 @@
+@@ -0,0 +1,2156 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -73241,6 +73410,7 @@ index 00000000..21c0c065
 +import android.app.ActivityManager;
 +import android.app.AlertDialog;
 +import android.app.Dialog;
++import android.app.Notification;
 +import android.content.ActivityNotFoundException;
 +import android.content.BroadcastReceiver;
 +import android.content.ComponentName;
@@ -73248,43 +73418,57 @@ index 00000000..21c0c065
 +import android.content.Context;
 +import android.content.Intent;
 +import android.content.IntentFilter;
++import android.content.ServiceConnection;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
 +import android.content.pm.ResolveInfo;
 +import android.database.ContentObserver;
-+import android.graphics.Canvas;
 +import android.graphics.Color;
-+import android.graphics.Paint;
-+import android.graphics.Path;
 +import android.graphics.PixelFormat;
-+import android.graphics.Rect;
-+import android.graphics.RectF;
++import android.graphics.PorterDuff;
 +import android.graphics.Typeface;
++import android.graphics.drawable.Drawable;
 +import android.graphics.drawable.GradientDrawable;
 +import android.net.wifi.WifiManager;
 +import android.os.BatteryManager;
++import android.os.Bundle;
 +import android.os.Handler;
++import android.os.IBinder;
 +import android.os.Looper;
++import android.os.Message;
++import android.os.Messenger;
 +import android.os.PowerManager;
 +import android.os.Process;
++import android.os.RemoteException;
 +import android.os.SystemProperties;
 +import android.os.UserHandle;
 +import android.provider.Settings;
++import android.service.notification.StatusBarNotification;
 +import android.text.TextUtils;
++import android.text.format.DateUtils;
 +import android.text.format.Formatter;
-+import android.util.DisplayMetrics;
 +import android.util.TypedValue;
 +import android.view.Gravity;
++import android.view.IWindowManager;
 +import android.view.MotionEvent;
++import android.view.Surface;
 +import android.view.View;
-+import android.view.ViewConfiguration;
 +import android.view.ViewGroup;
 +import android.view.Window;
 +import android.view.WindowManager;
++import android.view.WindowManagerGlobal;
++import android.widget.ImageView;
 +import android.widget.LinearLayout;
++import android.widget.ScrollView;
 +import android.widget.TextView;
 +import android.widget.Toast;
 +
++import com.android.systemui.statusbar.phone.StatusBar;
 +import com.android.systemui.statusbar.phone.SystemUIDialog;
 +
++import java.text.SimpleDateFormat;
++import java.util.ArrayList;
++import java.util.Date;
 +import java.util.HashSet;
 +import java.util.List;
 +import java.util.Locale;
@@ -73295,11 +73479,11 @@ index 00000000..21c0c065
 +import java.util.concurrent.TimeUnit;
 +
 +/**
-+ * Transient E-Ink top quick bar triggered by swiping down from the top edge.
++ * E-Ink Control Center top panel triggered from the top edge or broadcast.
 + *
-+ * Mirrors the bottom-swipe transient navigation bar: draws zero views/bitmaps
-+ * in memory while hidden, presents 6 crisp vector buttons on pure white
-+ * (조명, Wi-Fi, CPU, RAM, 배터리, 설정), and auto-hides cleanly.
++ * Combines 2x5 reader-focused quick tiles (including rotation, capture, recent
++ * apps, and sleep), an inline brightness bar, unified auto-hide timing, and full
++ * Android notification view/expand/open/dismiss/clear-all support.
 + */
 +public final class ReaderTopQuickBarController {
 +    public static final String ACTION_SHOW_TOP_BAR =
@@ -73313,54 +73497,53 @@ index 00000000..21c0c065
 +    private static final String SETTINGS_PACKAGE = "com.android.settings";
 +    private static final String QUICK_ACTION_RECEIVER =
 +            "com.android.settings.ridi.RidiQuickActionReceiver";
-+    private static final String ACTION_TOGGLE_FRONTLIGHT =
-+            "com.android.settings.ridi.ACTION_TOGGLE_FRONTLIGHT";
 +    private static final String ACTION_FULL_REFRESH =
 +            "com.android.settings.ridi.ACTION_FULL_REFRESH";
++    private static final String ACTION_SLEEP_NOW =
++            "com.android.settings.ridi.ACTION_SLEEP_NOW";
 +    private static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
 +    private static final String EXTRA_CPU_PROFILE = "profile";
-+    private static final String ACTION_SET_REFRESH_WAVEFORM =
-+            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
-+    private static final String EXTRA_REFRESH_WAVEFORM = "waveform";
-+    private static final String REFRESH_DIALOG_ACTIVITY =
-+            "com.android.settings.ridi.RidiRefreshDialogActivity";
 +
 +    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
++    private static final String SETTING_FRONTLIGHT_COLOR = "ridi_frontlight_color";
 +    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
-+    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
++    private static final String SETTING_EINK_GLOBAL_PROFILE = "ridi_eink_global_profile";
 +    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
-+    private static final String PROP_REFRESH_WAVEFORM = "sys.ridi.epd.refresh_waveform";
++    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
 +    private static final String PROP_ACTIVE_MODE = "sys.ridi.epd.active_mode";
 +    private static final String PROP_DARK_ENHANCE = "sys.ridi.epd.dark_enhance";
 +    private static final String PROP_LIGHT_FILTER = "sys.ridi.epd.light_filter";
-+    private static final String[] ACTIVE_MODE_SHORT = {"GC16", "Regal", "Regal+", "GL16", "DU", "A2"};
 +
-+    private static final long MIN_AUTO_HIDE_MS = 4000L;
++    private static final String SCREENSHOT_SERVICE =
++            "com.android.systemui.screenshot.TakeScreenshotService";
 +
++    private static final String[] ACTIVE_MODE_SHORT = {
++            "GC16", "Regal", "Regal+", "GL16", "DU", "A2"
++    };
 +    private static final String[] CPU_PROFILE_SHORT = {"절전", "균형", "고성능"};
 +    private static final String[] CPU_PROFILE_LABELS = {
 +            "절전 (396~792 MHz)",
 +            "균형 (396~996 MHz · 기본)",
 +            "고성능 (792~996 MHz)"
 +    };
-+    private static final int[] REFRESH_WAVEFORM_VALUES = {2, 4, 5, 3};
-+    private static final String[] REFRESH_WAVEFORM_SHORT = {"GC16", "Regal", "Regal+", "GL16"};
-+    private static final String[] REFRESH_WAVEFORM_LABELS = {
-+            "GC16 (완전 초기화 · 기본값)",
-+            "Regal (리갈 모드 · 깜빡임 없음)",
-+            "Regal+Dither (디더링 리갈 · 만화 권장)",
-+            "GL16 (라이트 16계조 모드)"
++    private static final String[] ROTATION_LABELS = {
++            "세로 (0° 기본)",
++            "가로 (90°)",
++            "역방향 세로 (180°)",
++            "역방향 가로 (270°)",
++            "자동 회전"
 +    };
++    private static final int[] BRI_PCT_STEPS = {0, 20, 40, 60, 80, 100};
 +
-+    private static final int BTN_FRONTLIGHT = 0;
-+    private static final int BTN_WAVEFORM = 1;
-+    private static final int BTN_WIFI = 2;
-+    private static final int BTN_CPU = 3;
-+    private static final int BTN_RAM = 4;
-+    private static final int BTN_BATTERY = 5;
-+    private static final int BTN_SETTINGS = 6;
-+    private static final int BTN_COUNT = 7;
++    private static final int COLOR_PRIMARY_TEXT = 0xFF111111;
++    private static final int COLOR_LABEL_TEXT = 0xFF222222;
++    private static final int COLOR_SECONDARY_TEXT = 0xFF333333;
++    private static final int COLOR_MUTED_TEXT = 0xFF555555;
++    private static final int COLOR_HINT_TEXT = 0xFF666666;
++    private static final int COLOR_PRIMARY_BORDER = 0xFF222222;
++    private static final int COLOR_SUBTLE_BORDER = 0xFFCCCCCC;
++    private static final int COLOR_SURFACE_FILL = 0xFFF3F3F3;
 +
 +    private final Context mContext;
 +    private final WindowManager mWindowManager;
@@ -73369,15 +73552,63 @@ index 00000000..21c0c065
 +    private final Handler mHandler = new Handler(Looper.getMainLooper());
 +    private final ExecutorService mWorker = createIdleExpiringExecutor();
 +
-+    private TopQuickBarView mBarView;
++    private StatusBar mStatusBar;
++    private ControlCenterRootView mPanelWrap;
++    private LinearLayout mPanelRoot;
 +    private WindowManager.LayoutParams mLayoutParams;
 +    private boolean mVisible;
 +    private boolean mReceiversRegistered;
++
 +    private AlertDialog mActiveDialog;
 +    private Dialog mFrontlightDialog;
 +    private ReaderEinkCenterDialog mEinkCenterDialog;
 +
++    // Header views
++    private TextView mClockView;
++    private TextView mDateView;
++    private TextView mBatteryBtn;
++
++    // 2x5 Tile views
++    private TileView mTileLight;
++    private TileView mTileEink;
++    private TileView mTileWifi;
++    private TileView mTileRot;
++    private TileView mTileCpu;
++    private TileView mTileRam;
++
++    // Inline brightness bar views
++    private final TextView[] mBriStepBtns = new TextView[BRI_PCT_STEPS.length];
++    private TextView mBriColorBtn;
++
++    // Notification views
++    private TextView mNotifHeaderLabel;
++    private TextView mNotifClearAllBtn;
++    private TextView mNotifEmptyView;
++    private MaxHeightScrollView mNotifScroll;
++    private LinearLayout mNotifList;
++    private final Set<String> mExpandedNotifKeys = new HashSet<>();
++
++    // Cached live states
++    private int mBrightness;
++    private int mMaxBrightness = 100;
++    private int mColor;
++    private int mMaxColor;
++    private int mCpuProfile = 1;
++    private int mActiveEinkMode;
++    private boolean mEinkFilterActive;
++    private boolean mWifiEnabled;
++    private boolean mAutoRotate;
++    private int mUserRotation = Surface.ROTATION_0;
++    private String mRamText = "--M";
++    private int mBatteryPct = -1;
++    private boolean mBatteryCharging;
++
++    // Screenshot connection lock/state
++    private final Object mScreenshotLock = new Object();
++    private ServiceConnection mScreenshotConnection;
++
 +    private final Runnable mAutoHideRunnable = this::dismiss;
++    private final Runnable mScreenshotTimeout = this::resetScreenshotConnection;
 +
 +    private final BroadcastReceiver mShowReceiver = new BroadcastReceiver() {
 +        @Override
@@ -73402,15 +73633,20 @@ index 00000000..21c0c065
 +    private final BroadcastReceiver mLiveStateReceiver = new BroadcastReceiver() {
 +        @Override
 +        public void onReceive(Context context, Intent intent) {
-+            if (!mVisible || mBarView == null) {
++            if (!mVisible || mPanelRoot == null) {
 +                return;
 +            }
 +            final String action = intent.getAction();
 +            if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
-+                mBarView.updateBatteryFromIntent(intent);
++                updateBatteryFromIntent(intent);
 +            } else if (WifiManager.WIFI_STATE_CHANGED_ACTION.equals(action)
 +                    || WifiManager.NETWORK_STATE_CHANGED_ACTION.equals(action)) {
 +                syncWifiState();
++                refreshTilesAndBrightnessUi();
++            } else if (Intent.ACTION_TIME_TICK.equals(action)
++                    || Intent.ACTION_TIME_CHANGED.equals(action)
++                    || Intent.ACTION_DATE_CHANGED.equals(action)) {
++                updateClock();
 +            }
 +        }
 +    };
@@ -73418,10 +73654,11 @@ index 00000000..21c0c065
 +    private final ContentObserver mSettingObserver = new ContentObserver(mHandler) {
 +        @Override
 +        public void onChange(boolean selfChange) {
-+            if (!mVisible || mBarView == null) {
++            if (!mVisible || mPanelRoot == null) {
 +                return;
 +            }
 +            syncSettingsValues();
++            refreshTilesAndBrightnessUi();
 +        }
 +    };
 +
@@ -73452,16 +73689,30 @@ index 00000000..21c0c065
 +                mHandler);
 +    }
 +
++    public void setStatusBar(StatusBar statusBar) {
++        mStatusBar = statusBar;
++    }
++
++    public void onNotificationsChanged() {
++        mHandler.post(() -> {
++            if (mVisible && mPanelRoot != null) {
++                rebuildNotifications();
++                ReaderEinkRefresh.invalidate(mPanelRoot);
++            }
++        });
++    }
++
 +    public void show() {
 +        if (Looper.myLooper() != Looper.getMainLooper()) {
 +            mHandler.post(this::show);
 +            return;
 +        }
 +        dismissActiveDialog();
-+        ensureBarView();
++        mExpandedNotifKeys.clear();
++        ensurePanelView();
 +        if (!mVisible) {
 +            try {
-+                mWindowManager.addView(mBarView, mLayoutParams);
++                mWindowManager.addView(mPanelWrap, mLayoutParams);
 +                mVisible = true;
 +            } catch (RuntimeException ignored) {
 +                return;
@@ -73469,7 +73720,7 @@ index 00000000..21c0c065
 +        }
 +        registerLiveReceivers();
 +        syncAllState();
-+        mBarView.invalidate();
++        refreshAllUi();
 +        rescheduleAutoHide();
 +    }
 +
@@ -73483,22 +73734,23 @@ index 00000000..21c0c065
 +
 +    public void dismissImmediate() {
 +        mHandler.removeCallbacks(mAutoHideRunnable);
++        mExpandedNotifKeys.clear();
 +        dismissActiveDialog();
 +        unregisterLiveReceivers();
-+        if (mVisible && mBarView != null) {
++        if (mVisible && mPanelWrap != null) {
 +            try {
-+                mWindowManager.removeViewImmediate(mBarView);
++                mWindowManager.removeViewImmediate(mPanelWrap);
 +            } catch (RuntimeException ignored) {
 +            }
 +            mVisible = false;
 +        }
 +    }
 +
-+    private void ensureBarView() {
-+        if (mBarView != null && mLayoutParams != null) {
++    private void ensurePanelView() {
++        if (mPanelWrap != null && mLayoutParams != null) {
 +            return;
 +        }
-+        mBarView = new TopQuickBarView(mContext);
++        buildControlCenterView();
 +        mLayoutParams = new WindowManager.LayoutParams(
 +                WindowManager.LayoutParams.MATCH_PARENT,
 +                WindowManager.LayoutParams.WRAP_CONTENT,
@@ -73514,6 +73766,316 @@ index 00000000..21c0c065
 +        mLayoutParams.setTitle("ReaderTopQuickBar");
 +    }
 +
++    private void buildControlCenterView() {
++        final int p4 = dp(4);
++        final int p5 = dp(5);
++        final int p6 = dp(6);
++        final int p8 = dp(8);
++        final int p10 = dp(10);
++        final int p14 = dp(14);
++        final int radius = dp(6);
++
++        mPanelWrap = new ControlCenterRootView(mContext);
++        mPanelWrap.setOrientation(LinearLayout.VERTICAL);
++        mPanelWrap.setBackgroundColor(Color.WHITE);
++
++        mPanelRoot = new LinearLayout(mContext);
++        mPanelRoot.setOrientation(LinearLayout.VERTICAL);
++        mPanelRoot.setBackgroundColor(Color.WHITE);
++        mPanelRoot.setPadding(p14, p10, p14, p10);
++
++        // Header Row: clock + date | battery pill + [설정] + [닫기]
++        final LinearLayout header = new LinearLayout(mContext);
++        header.setOrientation(LinearLayout.HORIZONTAL);
++        header.setGravity(Gravity.CENTER_VERTICAL);
++        header.setPadding(0, 0, 0, p8);
++
++        final LinearLayout clockGroup = new LinearLayout(mContext);
++        clockGroup.setOrientation(LinearLayout.HORIZONTAL);
++        clockGroup.setGravity(Gravity.CENTER_VERTICAL);
++
++        mClockView = new TextView(mContext);
++        mClockView.setTextColor(Color.BLACK);
++        mClockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        mClockView.setTypeface(Typeface.DEFAULT_BOLD);
++        clockGroup.addView(mClockView);
++
++        mDateView = new TextView(mContext);
++        mDateView.setTextColor(0xFF444444);
++        mDateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        final LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        dateLp.setMarginStart(p8);
++        clockGroup.addView(mDateView, dateLp);
++        header.addView(clockGroup, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        mBatteryBtn = new TextView(mContext);
++        mBatteryBtn.setTextColor(COLOR_LABEL_TEXT);
++        mBatteryBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        mBatteryBtn.setTypeface(Typeface.DEFAULT_BOLD);
++        mBatteryBtn.setPadding(p8, p4, p8, p4);
++        mBatteryBtn.setBackground(makeBoxDrawable(
++                COLOR_SURFACE_FILL, radius, COLOR_SUBTLE_BORDER, stroke1dp()));
++        mBatteryBtn.setOnClickListener(v -> {
++            dismissImmediate();
++            showBatteryDialog();
++        });
++        header.addView(mBatteryBtn, marginEndParams(p6));
++
++        final TextView settingsBtn = makeHeaderChip("설정", false);
++        settingsBtn.setOnClickListener(v -> {
++            dismissImmediate();
++            launchIntent(new Intent(Settings.ACTION_SETTINGS));
++        });
++        settingsBtn.setOnLongClickListener(v -> {
++            dismissImmediate();
++            launchComponent(mContext.getPackageName(),
++                    "com.android.systemui.ridi.ReaderQuickPanelActivity");
++            return true;
++        });
++        header.addView(settingsBtn, marginEndParams(p6));
++
++        final TextView closeBtn = makeHeaderChip("닫기", true);
++        closeBtn.setOnClickListener(v -> dismissImmediate());
++        header.addView(closeBtn);
++        mPanelRoot.addView(header);
++
++        // 2x5 Control Center Grid — Row 1
++        final LinearLayout row1 = new LinearLayout(mContext);
++        row1.setOrientation(LinearLayout.HORIZONTAL);
++        row1.setPadding(0, 0, 0, p5);
++
++        mTileLight = makeTile("조명", v -> {
++            final ReaderFrontlightController.State s =
++                    ReaderFrontlightController.toggle(mContext);
++            if (s.success) {
++                mBrightness = s.brightness;
++                mMaxBrightness = Math.max(1, s.maxBrightness);
++                mColor = s.color;
++                mMaxColor = s.maxColor;
++            }
++            refreshTilesAndBrightnessUi();
++            rescheduleAutoHide();
++        }, v -> {
++            dismissImmediate();
++            showFrontlightOverlay(false);
++            return true;
++        });
++        row1.addView(mTileLight.root, weightedParams(p5));
++
++        mTileEink = makeTile("E-Ink", v -> {
++            dismissImmediate();
++            showEinkCenter();
++        }, v -> {
++            dismissImmediate();
++            sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
++            return true;
++        });
++        row1.addView(mTileEink.root, weightedParams(p5));
++
++        mTileWifi = makeTile("Wi-Fi", v -> {
++            toggleWifi();
++            rescheduleAutoHide();
++        }, v -> {
++            dismissImmediate();
++            launchIntent(new Intent(Settings.ACTION_WIFI_SETTINGS));
++            return true;
++        });
++        row1.addView(mTileWifi.root, weightedParams(p5));
++
++        mTileRot = makeTile("화면 회전", v -> {
++            cycleRotation();
++            rescheduleAutoHide();
++        }, v -> {
++            dismissImmediate();
++            showRotationDialog();
++            return true;
++        });
++        row1.addView(mTileRot.root, weightedParams(p5));
++
++        mTileCpu = makeTile("CPU", v -> {
++            cycleCpuProfile();
++            rescheduleAutoHide();
++        }, v -> {
++            dismissImmediate();
++            showCpuProfileDialog();
++            return true;
++        });
++        row1.addView(mTileCpu.root, weightedParams(0));
++        mPanelRoot.addView(row1);
++
++        // 2x5 Control Center Grid — Row 2
++        final LinearLayout row2 = new LinearLayout(mContext);
++        row2.setOrientation(LinearLayout.HORIZONTAL);
++        row2.setPadding(0, 0, 0, p8);
++
++        mTileRam = makeTile("RAM 정리", v -> {
++            cleanBackgroundMemory();
++            rescheduleAutoHide();
++        }, v -> {
++            dismissImmediate();
++            launchRunningApps();
++            return true;
++        });
++        row2.addView(mTileRam.root, weightedParams(p5));
++
++        final TileView tileRefresh = makeTile("전체 새로고침", v -> {
++            dismissImmediate();
++            sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
++        }, null);
++        tileRefresh.value.setText("GC16");
++        styleTile(tileRefresh, false);
++        row2.addView(tileRefresh.root, weightedParams(p5));
++
++        final TileView tileCapture = makeTile("화면 캡처", v -> {
++            dismissImmediate();
++            mHandler.postDelayed(this::takeScreenshot, 240L);
++        }, null);
++        tileCapture.value.setText("스크린샷");
++        styleTile(tileCapture, false);
++        row2.addView(tileCapture.root, weightedParams(p5));
++
++        final TileView tileRecents = makeTile("최근 앱", v -> {
++            dismissImmediate();
++            launchRunningApps();
++        }, null);
++        tileRecents.value.setText("앱 전환");
++        styleTile(tileRecents, false);
++        row2.addView(tileRecents.root, weightedParams(p5));
++
++        final TileView tileSleep = makeTile("슬립", v -> {
++            dismissImmediate();
++            sendSettingsQuickAction(ACTION_SLEEP_NOW, null, -1);
++        }, null);
++        tileSleep.value.setText("화면 끄기");
++        styleTile(tileSleep, false);
++        row2.addView(tileSleep.root, weightedParams(0));
++        mPanelRoot.addView(row2);
++
++        // Inline Quick Brightness Row
++        final LinearLayout briRow = new LinearLayout(mContext);
++        briRow.setOrientation(LinearLayout.HORIZONTAL);
++        briRow.setGravity(Gravity.CENTER_VERTICAL);
++        briRow.setPadding(0, 0, 0, p10);
++
++        final TextView briLabel = new TextView(mContext);
++        briLabel.setText("밝기");
++        briLabel.setTextColor(COLOR_LABEL_TEXT);
++        briLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        briLabel.setTypeface(Typeface.DEFAULT_BOLD);
++        briLabel.setGravity(Gravity.CENTER_VERTICAL);
++        final LinearLayout.LayoutParams briLabelLp = new LinearLayout.LayoutParams(
++                dp(42), ViewGroup.LayoutParams.WRAP_CONTENT);
++        briLabelLp.setMarginEnd(p4);
++        briRow.addView(briLabel, briLabelLp);
++
++        final TextView bMinus = makeInlineBarBtn("-", false);
++        bMinus.setOnClickListener(v -> {
++            final int step = Math.max(1, mMaxBrightness / 20);
++            applyBrightness(Math.max(0, mBrightness - step));
++            rescheduleAutoHide();
++        });
++        briRow.addView(bMinus, inlineBtnLp(0.65f, p4));
++
++        for (int i = 0; i < BRI_PCT_STEPS.length; i++) {
++            final int pct = BRI_PCT_STEPS[i];
++            final TextView btn = makeInlineBarBtn(pct + "%", false);
++            btn.setOnClickListener(v -> {
++                applyBrightness(Math.round((pct / 100f) * mMaxBrightness));
++                rescheduleAutoHide();
++            });
++            mBriStepBtns[i] = btn;
++            briRow.addView(btn, inlineBtnLp(1f, p4));
++        }
++
++        final TextView bPlus = makeInlineBarBtn("+", false);
++        bPlus.setOnClickListener(v -> {
++            final int step = Math.max(1, mMaxBrightness / 20);
++            applyBrightness(Math.min(mMaxBrightness, mBrightness + step));
++            rescheduleAutoHide();
++        });
++        briRow.addView(bPlus, inlineBtnLp(0.65f, p4));
++
++        mBriColorBtn = makeInlineBarBtn("색온도", false);
++        mBriColorBtn.setBackground(makeBoxDrawable(
++                COLOR_SURFACE_FILL, radius, COLOR_SUBTLE_BORDER, stroke1dp()));
++        mBriColorBtn.setTextColor(COLOR_LABEL_TEXT);
++        mBriColorBtn.setOnClickListener(v -> {
++            dismissImmediate();
++            showFrontlightOverlay(false);
++        });
++        briRow.addView(mBriColorBtn, inlineBtnLp(1.05f, 0));
++        mPanelRoot.addView(briRow);
++
++        // Divider before notifications
++        final View notifDivider = new View(mContext);
++        notifDivider.setBackgroundColor(0xFFE0E0E0);
++        final LinearLayout.LayoutParams ndLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
++        ndLp.bottomMargin = dp(7);
++        mPanelRoot.addView(notifDivider, ndLp);
++
++        // Notifications Header Row
++        final LinearLayout notifHeader = new LinearLayout(mContext);
++        notifHeader.setOrientation(LinearLayout.HORIZONTAL);
++        notifHeader.setGravity(Gravity.CENTER_VERTICAL);
++        notifHeader.setPadding(0, 0, 0, p6);
++
++        mNotifHeaderLabel = new TextView(mContext);
++        mNotifHeaderLabel.setText("알림");
++        mNotifHeaderLabel.setTextColor(Color.BLACK);
++        mNotifHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        mNotifHeaderLabel.setTypeface(Typeface.DEFAULT_BOLD);
++        notifHeader.addView(mNotifHeaderLabel, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        mNotifClearAllBtn = makeHeaderChip("모두 지우기", false);
++        mNotifClearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        mNotifClearAllBtn.setOnClickListener(v -> {
++            if (mStatusBar != null) {
++                mStatusBar.clearAllReaderNotifications();
++            }
++            mExpandedNotifKeys.clear();
++            mHandler.postDelayed(() -> {
++                if (mVisible && mPanelRoot != null) {
++                    rebuildNotifications();
++                    ReaderEinkRefresh.invalidate(mPanelRoot);
++                }
++            }, 80L);
++            rescheduleAutoHide();
++        });
++        notifHeader.addView(mNotifClearAllBtn);
++        mPanelRoot.addView(notifHeader);
++
++        mNotifEmptyView = new TextView(mContext);
++        mNotifEmptyView.setText("새로운 알림이 없습니다");
++        mNotifEmptyView.setTextColor(COLOR_HINT_TEXT);
++        mNotifEmptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        mNotifEmptyView.setGravity(Gravity.CENTER);
++        mNotifEmptyView.setPadding(p8, p10, p8, p10);
++        mNotifEmptyView.setBackground(makeBoxDrawable(
++                0xFFF6F6F6, radius, 0xFFE0E0E0, stroke1dp()));
++        mPanelRoot.addView(mNotifEmptyView);
++
++        mNotifScroll = new MaxHeightScrollView(mContext, dp(240));
++        mNotifScroll.setVerticalScrollBarEnabled(true);
++        mNotifList = new LinearLayout(mContext);
++        mNotifList.setOrientation(LinearLayout.VERTICAL);
++        mNotifScroll.addView(mNotifList, new ViewGroup.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++        mPanelRoot.addView(mNotifScroll, new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++
++        mPanelWrap.addView(mPanelRoot, new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
++
++        final View bottomHairline = new View(mContext);
++        bottomHairline.setBackgroundColor(Color.BLACK);
++        mPanelWrap.addView(bottomHairline, new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, dp(2))));
++    }
++
 +    private void registerLiveReceivers() {
 +        if (mReceiversRegistered) {
 +            return;
@@ -73522,22 +74084,30 @@ index 00000000..21c0c065
 +        filter.addAction(Intent.ACTION_BATTERY_CHANGED);
 +        filter.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
 +        filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
++        filter.addAction(Intent.ACTION_TIME_TICK);
++        filter.addAction(Intent.ACTION_TIME_CHANGED);
++        filter.addAction(Intent.ACTION_DATE_CHANGED);
 +        final Intent stickyBattery = mContext.registerReceiverAsUser(
 +                mLiveStateReceiver, UserHandle.ALL, filter, null, mHandler);
-+        if (stickyBattery != null && mBarView != null) {
-+            mBarView.updateBatteryFromIntent(stickyBattery);
++        if (stickyBattery != null) {
++            extractBatteryState(stickyBattery);
 +        }
 +
 +        final ContentResolver cr = mContext.getContentResolver();
-+        cr.registerContentObserver(
-+                Settings.System.getUriFor(SETTING_FRONTLIGHT_LEVEL),
-+                false, mSettingObserver, UserHandle.USER_ALL);
-+        cr.registerContentObserver(
-+                Settings.System.getUriFor(SETTING_CPU_PROFILE),
-+                false, mSettingObserver, UserHandle.USER_ALL);
-+        cr.registerContentObserver(
-+                Settings.System.getUriFor(SETTING_REFRESH_WAVEFORM),
-+                false, mSettingObserver, UserHandle.USER_ALL);
++        final String[] observedKeys = {
++                SETTING_FRONTLIGHT_LEVEL,
++                SETTING_FRONTLIGHT_COLOR,
++                SETTING_CPU_PROFILE,
++                SETTING_EINK_GLOBAL_PROFILE,
++                SETTING_REFRESH_WAVEFORM,
++                Settings.System.ACCELEROMETER_ROTATION,
++                Settings.System.USER_ROTATION
++        };
++        for (String key : observedKeys) {
++            cr.registerContentObserver(
++                    Settings.System.getUriFor(key),
++                    false, mSettingObserver, UserHandle.USER_ALL);
++        }
 +        mReceiversRegistered = true;
 +    }
 +
@@ -73558,8 +74128,10 @@ index 00000000..21c0c065
 +
 +    private void rescheduleAutoHide() {
 +        mHandler.removeCallbacks(mAutoHideRunnable);
-+        final long timeout = Math.max(MIN_AUTO_HIDE_MS,
-+                ReaderBarSettings.getTimeoutMillis(mContext.getContentResolver()));
++        if (!mExpandedNotifKeys.isEmpty()) {
++            return;
++        }
++        final long timeout = ReaderBarSettings.getTimeoutMillis(mContext.getContentResolver());
 +        mHandler.postDelayed(mAutoHideRunnable, timeout);
 +    }
 +
@@ -73569,132 +74141,409 @@ index 00000000..21c0c065
 +        syncRamText();
 +        final Intent stickyBattery = mContext.registerReceiver(
 +                null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-+        if (stickyBattery != null && mBarView != null) {
-+            mBarView.updateBatteryFromIntent(stickyBattery);
++        if (stickyBattery != null) {
++            extractBatteryState(stickyBattery);
 +        }
 +    }
 +
 +    private void syncSettingsValues() {
-+        if (mBarView == null) {
-+            return;
-+        }
 +        final ContentResolver cr = mContext.getContentResolver();
-+        final int frontlight = Settings.System.getIntForUser(
-+                cr, SETTING_FRONTLIGHT_LEVEL, 0, UserHandle.USER_CURRENT);
++        final ReaderFrontlightController.State fl = ReaderFrontlightController.state(mContext);
++        if (fl.success) {
++            mBrightness = fl.brightness;
++            mMaxBrightness = Math.max(1, fl.maxBrightness);
++            mColor = fl.color;
++            mMaxColor = fl.maxColor;
++        } else {
++            mBrightness = Settings.System.getIntForUser(
++                    cr, SETTING_FRONTLIGHT_LEVEL, 0, UserHandle.USER_CURRENT);
++        }
++
 +        int cpu = SystemProperties.getInt(PROP_CPU_PROFILE, -1);
 +        if (cpu < 0 || cpu > 2) {
 +            cpu = Settings.System.getIntForUser(
 +                    cr, SETTING_CPU_PROFILE, 1, UserHandle.USER_CURRENT);
 +        }
-+        int waveform = Settings.System.getIntForUser(
-+                cr, SETTING_REFRESH_WAVEFORM, -1, UserHandle.USER_CURRENT);
-+        if (refreshWaveformIndex(waveform) < 0) {
-+            waveform = SystemProperties.getInt(PROP_REFRESH_WAVEFORM, 2);
-+        }
-+        if (refreshWaveformIndex(waveform) < 0) {
-+            waveform = 2;
-+        }
-+        final int activeMode = clamp(SystemProperties.getInt(PROP_ACTIVE_MODE, 0), 0, 5);
-+        final boolean filterActive =
-+                SystemProperties.getInt(PROP_DARK_ENHANCE, 0) > 0
-+                        || SystemProperties.getInt(PROP_LIGHT_FILTER, 0) > 0;
-+        mBarView.updateControlStates(
-+                frontlight, waveform, clamp(cpu, 0, 2), activeMode, filterActive);
++        mCpuProfile = clamp(cpu, 0, 2);
++
++        mActiveEinkMode = clamp(SystemProperties.getInt(PROP_ACTIVE_MODE, 0), 0, 5);
++        mEinkFilterActive = SystemProperties.getInt(PROP_DARK_ENHANCE, 0) > 0
++                || SystemProperties.getInt(PROP_LIGHT_FILTER, 0) > 0;
++
++        mAutoRotate = Settings.System.getIntForUser(
++                cr, Settings.System.ACCELEROMETER_ROTATION, 0, UserHandle.USER_CURRENT) != 0;
++        mUserRotation = Settings.System.getIntForUser(
++                cr, Settings.System.USER_ROTATION, Surface.ROTATION_0, UserHandle.USER_CURRENT);
 +    }
 +
 +    private void syncWifiState() {
-+        if (mBarView == null || mWifiManager == null) {
++        if (mWifiManager == null) {
++            mWifiEnabled = false;
 +            return;
 +        }
 +        final int state = mWifiManager.getWifiState();
-+        final boolean enabled = state == WifiManager.WIFI_STATE_ENABLED
++        mWifiEnabled = state == WifiManager.WIFI_STATE_ENABLED
 +                || state == WifiManager.WIFI_STATE_ENABLING;
-+        mBarView.updateWifi(enabled);
 +    }
 +
 +    private void syncRamText() {
-+        if (mBarView == null || mActivityManager == null) {
++        if (mActivityManager == null) {
++            mRamText = "--M";
 +            return;
 +        }
 +        final ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
 +        mActivityManager.getMemoryInfo(info);
 +        final long mb = Math.max(0L, info.availMem / (1024L * 1024L));
-+        mBarView.updateRamText(mb + "M");
++        mRamText = mb + "M";
 +    }
 +
-+    private void handleTap(int button) {
-+        switch (button) {
-+            case BTN_FRONTLIGHT:
-+                sendSettingsQuickAction(ACTION_TOGGLE_FRONTLIGHT, null, -1);
-+                if (mBarView != null) {
-+                    mBarView.toggleFrontlightOptimistic();
++    private void extractBatteryState(Intent intent) {
++        final int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
++        final int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
++        mBatteryPct = (level >= 0 && scale > 0) ? Math.round(level * 100f / scale) : -1;
++        final int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
++        final int plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
++        mBatteryCharging = status == BatteryManager.BATTERY_STATUS_CHARGING || plugged != 0;
++    }
++
++    private void updateBatteryFromIntent(Intent intent) {
++        extractBatteryState(intent);
++        if (mBatteryBtn != null) {
++            mBatteryBtn.setText(formatBatteryLabel());
++            if (mPanelRoot != null) {
++                ReaderEinkRefresh.invalidate(mPanelRoot);
++            }
++        }
++    }
++
++    private String formatBatteryLabel() {
++        final String pctStr = mBatteryPct >= 0 ? (mBatteryPct + "%") : "--%";
++        return mBatteryCharging ? ("충전 " + pctStr) : ("배터리 " + pctStr);
++    }
++
++    private void updateClock() {
++        if (mClockView == null || mDateView == null) {
++            return;
++        }
++        final Date now = new Date();
++        final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm", Locale.KOREA);
++        final SimpleDateFormat dateFmt = new SimpleDateFormat("M월 d일 (E)", Locale.KOREA);
++        mClockView.setText(timeFmt.format(now));
++        mDateView.setText(dateFmt.format(now));
++    }
++
++    private void refreshAllUi() {
++        if (mPanelRoot == null) {
++            return;
++        }
++        updateClock();
++        if (mBatteryBtn != null) {
++            mBatteryBtn.setText(formatBatteryLabel());
++        }
++        refreshTilesAndBrightnessUiInternal();
++        rebuildNotifications();
++        ReaderEinkRefresh.invalidate(mPanelRoot);
++    }
++
++    private void refreshTilesAndBrightnessUi() {
++        if (mPanelRoot == null) {
++            return;
++        }
++        refreshTilesAndBrightnessUiInternal();
++        ReaderEinkRefresh.invalidate(mPanelRoot);
++    }
++
++    private void refreshTilesAndBrightnessUiInternal() {
++        final int bPct = Math.round(mBrightness * 100f / Math.max(1, mMaxBrightness));
++        if (mTileLight != null) {
++            mTileLight.value.setText(mBrightness <= 0 ? "꺼짐" : (bPct + "%"));
++            styleTile(mTileLight, mBrightness > 0);
++        }
++        if (mTileEink != null) {
++            mTileEink.value.setText(ACTIVE_MODE_SHORT[clamp(mActiveEinkMode, 0, 5)]);
++            styleTile(mTileEink, mActiveEinkMode != 0 || mEinkFilterActive);
++        }
++        if (mTileWifi != null) {
++            mTileWifi.value.setText(mWifiEnabled ? "켜짐" : "꺼짐");
++            styleTile(mTileWifi, mWifiEnabled);
++        }
++        if (mTileRot != null) {
++            final boolean isLand = !mAutoRotate
++                    && (mUserRotation == Surface.ROTATION_90
++                            || mUserRotation == Surface.ROTATION_270);
++            mTileRot.value.setText(mAutoRotate ? "자동" : (isLand ? "가로" : "세로"));
++            styleTile(mTileRot, mAutoRotate || isLand);
++        }
++        if (mTileCpu != null) {
++            mTileCpu.value.setText(CPU_PROFILE_SHORT[clamp(mCpuProfile, 0, 2)]);
++            styleTile(mTileCpu, mCpuProfile != 1);
++        }
++        if (mTileRam != null) {
++            mTileRam.value.setText(mRamText);
++            styleTile(mTileRam, false);
++        }
++
++        int nearest = 0;
++        int minDiff = 999;
++        for (int i = 0; i < BRI_PCT_STEPS.length; i++) {
++            final int diff = Math.abs(BRI_PCT_STEPS[i] - bPct);
++            if (diff < minDiff) {
++                minDiff = diff;
++                nearest = i;
++            }
++        }
++        for (int i = 0; i < mBriStepBtns.length; i++) {
++            styleInlineBarBtn(mBriStepBtns[i], i == nearest);
++        }
++        if (mBriColorBtn != null) {
++            mBriColorBtn.setVisibility(mMaxColor > 0 ? View.VISIBLE : View.GONE);
++        }
++    }
++
++    private void rebuildNotifications() {
++        if (mNotifList == null || mNotifHeaderLabel == null
++                || mNotifClearAllBtn == null || mNotifEmptyView == null) {
++            return;
++        }
++        mNotifList.removeAllViews();
++        final List<StatusBarNotification> active = mStatusBar != null
++                ? mStatusBar.getReaderActiveNotifications()
++                : new ArrayList<>();
++
++        final int count = active != null ? active.size() : 0;
++        mNotifHeaderLabel.setText(count > 0 ? ("알림 (" + count + ")") : "알림");
++
++        boolean anyClearable = false;
++        final Set<String> activeKeys = new HashSet<>();
++        if (active != null) {
++            for (int i = 0; i < active.size(); i++) {
++                final StatusBarNotification sbn = active.get(i);
++                if (sbn == null) continue;
++                activeKeys.add(sbn.getKey());
++                if (sbn.isClearable()) {
++                    anyClearable = true;
 +                }
++                mNotifList.addView(buildNotificationCard(sbn, i < active.size() - 1));
++            }
++        }
++        mExpandedNotifKeys.retainAll(activeKeys);
++
++        mNotifClearAllBtn.setVisibility(anyClearable ? View.VISIBLE : View.GONE);
++        mNotifEmptyView.setVisibility(count == 0 ? View.VISIBLE : View.GONE);
++        mNotifScroll.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
++    }
++
++    private View buildNotificationCard(StatusBarNotification sbn, boolean withBottomGap) {
++        final Notification n = sbn.getNotification();
++        final Bundle extras = (n != null && n.extras != null) ? n.extras : Bundle.EMPTY;
++        final String key = sbn.getKey();
++        final boolean expanded = mExpandedNotifKeys.contains(key);
++
++        CharSequence title = extras.getCharSequence(Notification.EXTRA_TITLE);
++        final CharSequence appLabel = resolvePackageLabel(sbn.getPackageName());
++        if (TextUtils.isEmpty(title)) {
++            title = appLabel;
++        }
++
++        final CharSequence shortText = !TextUtils.isEmpty(extras.getCharSequence(Notification.EXTRA_TEXT))
++                ? extras.getCharSequence(Notification.EXTRA_TEXT)
++                : extras.getCharSequence(Notification.EXTRA_SUB_TEXT);
++
++        final CharSequence bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
++        final CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
++        final CharSequence fullText;
++        if (lines != null && lines.length > 0) {
++            final StringBuilder sb = new StringBuilder();
++            for (int i = 0; i < lines.length; i++) {
++                if (TextUtils.isEmpty(lines[i])) continue;
++                if (sb.length() > 0) sb.append('\n');
++                sb.append(lines[i]);
++            }
++            fullText = sb.toString();
++        } else if (!TextUtils.isEmpty(bigText)) {
++            fullText = bigText;
++        } else {
++            fullText = shortText;
++        }
++
++        final String fullStr = fullText != null ? fullText.toString() : "";
++        final String shortStr = shortText != null ? shortText.toString() : "";
++        final boolean canExpand = !fullStr.isEmpty()
++                && (!fullStr.equals(shortStr)
++                        || fullStr.length() > 48
++                        || fullStr.indexOf('\n') >= 0);
++
++        final int p4 = dp(4);
++        final int p6 = dp(6);
++        final int p8 = dp(8);
++        final int p10 = dp(10);
++
++        final LinearLayout card = new LinearLayout(mContext);
++        card.setOrientation(LinearLayout.VERTICAL);
++        card.setPadding(p10, p8, p10, p8);
++        card.setBackground(makeBoxDrawable(
++                Color.WHITE, dp(6), COLOR_SUBTLE_BORDER, stroke1dp()));
++        final LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        cardLp.bottomMargin = withBottomGap ? p6 : 0;
++        card.setLayoutParams(cardLp);
++
++        // Top row: small icon + app label · time + [펼침/접기] + [✕]
++        final LinearLayout metaRow = new LinearLayout(mContext);
++        metaRow.setOrientation(LinearLayout.HORIZONTAL);
++        metaRow.setGravity(Gravity.CENTER_VERTICAL);
++
++        final ImageView iconView = new ImageView(mContext);
++        Drawable icon = null;
++        if (n != null && n.getSmallIcon() != null) {
++            try {
++                icon = n.getSmallIcon().loadDrawable(mContext);
++            } catch (RuntimeException ignored) {
++            }
++        }
++        if (icon != null) {
++            final Drawable mutated = icon.mutate();
++            mutated.setColorFilter(COLOR_PRIMARY_TEXT, PorterDuff.Mode.SRC_IN);
++            iconView.setImageDrawable(mutated);
++            final LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(18), dp(18));
++            iconLp.setMarginEnd(p6);
++            metaRow.addView(iconView, iconLp);
++        }
++
++        final String timeLabel = formatNotificationTime(sbn.getPostTime());
++        final TextView metaLabel = new TextView(mContext);
++        metaLabel.setText(appLabel + " · " + timeLabel);
++        metaLabel.setTextColor(COLOR_SECONDARY_TEXT);
++        metaLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        metaLabel.setTypeface(Typeface.DEFAULT_BOLD);
++        metaLabel.setMaxLines(1);
++        metaLabel.setEllipsize(TextUtils.TruncateAt.END);
++        metaRow.addView(metaLabel, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        if (canExpand) {
++            final TextView expandBtn = new TextView(mContext);
++            expandBtn.setText(expanded ? "접기 ▴" : "펼침 ▾");
++            expandBtn.setTextColor(COLOR_SECONDARY_TEXT);
++            expandBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
++            expandBtn.setTypeface(Typeface.DEFAULT_BOLD);
++            expandBtn.setPadding(dp(7), dp(2), dp(7), dp(2));
++            expandBtn.setBackground(makeBoxDrawable(
++                    COLOR_SURFACE_FILL, dp(4), COLOR_SUBTLE_BORDER, stroke1dp()));
++            expandBtn.setOnClickListener(v -> {
++                if (mExpandedNotifKeys.contains(key)) {
++                    mExpandedNotifKeys.remove(key);
++                } else {
++                    mExpandedNotifKeys.add(key);
++                }
++                rebuildNotifications();
++                ReaderEinkRefresh.invalidate(mPanelRoot);
 +                rescheduleAutoHide();
-+                break;
-+            case BTN_WAVEFORM:
++            });
++            metaRow.addView(expandBtn, marginEndParams(p4));
++        }
++
++        if (sbn.isClearable()) {
++            final TextView dismissBtn = new TextView(mContext);
++            dismissBtn.setText("✕");
++            dismissBtn.setTextColor(COLOR_SECONDARY_TEXT);
++            dismissBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++            dismissBtn.setTypeface(Typeface.DEFAULT_BOLD);
++            dismissBtn.setGravity(Gravity.CENTER);
++            dismissBtn.setPadding(dp(8), dp(2), dp(8), dp(2));
++            dismissBtn.setBackground(makeBoxDrawable(
++                    Color.WHITE, dp(4), COLOR_SUBTLE_BORDER, stroke1dp()));
++            dismissBtn.setOnClickListener(v -> {
++                mExpandedNotifKeys.remove(key);
++                if (mStatusBar != null) {
++                    mStatusBar.dismissReaderNotification(sbn);
++                }
++                mHandler.postDelayed(() -> {
++                    if (mVisible && mPanelRoot != null) {
++                        rebuildNotifications();
++                        ReaderEinkRefresh.invalidate(mPanelRoot);
++                    }
++                }, 80L);
++                rescheduleAutoHide();
++            });
++            metaRow.addView(dismissBtn);
++        }
++        card.addView(metaRow);
++
++        // Content area (title + body): tapping opens the notification's target
++        final LinearLayout bodyWrap = new LinearLayout(mContext);
++        bodyWrap.setOrientation(LinearLayout.VERTICAL);
++        bodyWrap.setPadding(0, dp(4), 0, 0);
++
++        final TextView titleView = new TextView(mContext);
++        titleView.setText(title);
++        titleView.setTextColor(Color.BLACK);
++        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
++        titleView.setTypeface(Typeface.DEFAULT_BOLD);
++        titleView.setMaxLines(expanded ? 8 : 1);
++        titleView.setEllipsize(TextUtils.TruncateAt.END);
++        bodyWrap.addView(titleView);
++
++        final CharSequence shownBody = expanded ? fullText : (!TextUtils.isEmpty(shortText) ? shortText : fullText);
++        if (!TextUtils.isEmpty(shownBody)) {
++            final TextView bodyView = new TextView(mContext);
++            bodyView.setText(shownBody);
++            bodyView.setTextColor(COLOR_SECONDARY_TEXT);
++            bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++            bodyView.setMaxLines(expanded ? 20 : 2);
++            bodyView.setEllipsize(TextUtils.TruncateAt.END);
++            final LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++            bodyLp.topMargin = dp(2);
++            bodyWrap.addView(bodyView, bodyLp);
++        }
++
++        bodyWrap.setOnClickListener(v -> {
++            if (mStatusBar != null && mStatusBar.clickReaderNotification(sbn)) {
 +                dismissImmediate();
-+                showEinkCenter();
-+                break;
-+            case BTN_WIFI:
-+                toggleWifi();
++            } else if (canExpand) {
++                if (mExpandedNotifKeys.contains(key)) {
++                    mExpandedNotifKeys.remove(key);
++                } else {
++                    mExpandedNotifKeys.add(key);
++                }
++                rebuildNotifications();
++                ReaderEinkRefresh.invalidate(mPanelRoot);
 +                rescheduleAutoHide();
-+                break;
-+            case BTN_CPU:
-+                cycleCpuProfile();
-+                rescheduleAutoHide();
-+                break;
-+            case BTN_RAM:
-+                cleanBackgroundMemory();
-+                rescheduleAutoHide();
-+                break;
-+            case BTN_BATTERY:
-+                dismissImmediate();
-+                showBatteryDialog();
-+                break;
-+            case BTN_SETTINGS:
-+                dismissImmediate();
-+                launchIntent(new Intent(Settings.ACTION_SETTINGS));
-+                break;
-+            default:
-+                break;
++            }
++        });
++        card.addView(bodyWrap);
++        return card;
++    }
++
++    private CharSequence resolvePackageLabel(String pkg) {
++        try {
++            final PackageManager pm = mContext.getPackageManager();
++            final ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
++            return pm.getApplicationLabel(ai);
++        } catch (PackageManager.NameNotFoundException ignored) {
++            return pkg;
 +        }
 +    }
 +
-+    private void handleLongPress(int button) {
-+        switch (button) {
-+            case BTN_FRONTLIGHT:
-+                dismissImmediate();
-+                showFrontlightOverlay(false);
-+                break;
-+            case BTN_WAVEFORM:
-+                dismissImmediate();
-+                sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
-+                break;
-+            case BTN_WIFI:
-+                dismissImmediate();
-+                launchIntent(new Intent(Settings.ACTION_WIFI_SETTINGS));
-+                break;
-+            case BTN_CPU:
-+                dismissImmediate();
-+                showCpuProfileDialog();
-+                break;
-+            case BTN_RAM:
-+                dismissImmediate();
-+                launchComponent(mContext.getPackageName(),
-+                        "com.android.systemui.ridi.ReaderRunningAppsActivity");
-+                break;
-+            case BTN_BATTERY:
-+                dismissImmediate();
-+                openBatteryUsageSettings();
-+                break;
-+            case BTN_SETTINGS:
-+                dismissImmediate();
-+                launchComponent(mContext.getPackageName(),
-+                        "com.android.systemui.ridi.ReaderQuickPanelActivity");
-+                break;
-+            default:
-+                break;
++    private static String formatNotificationTime(long postTimeMs) {
++        if (postTimeMs <= 0L) {
++            return "";
 +        }
++        final long diff = System.currentTimeMillis() - postTimeMs;
++        if (diff >= 0L && diff < DateUtils.MINUTE_IN_MILLIS) {
++            return "방금 전";
++        }
++        final SimpleDateFormat fmt = new SimpleDateFormat("HH:mm", Locale.KOREA);
++        return fmt.format(new Date(postTimeMs));
++    }
++
++    private void applyBrightness(int target) {
++        final int clamped = clamp(target, 0, Math.max(1, mMaxBrightness));
++        final ReaderFrontlightController.State s =
++                ReaderFrontlightController.setBrightness(mContext, clamped);
++        mBrightness = s.success ? s.brightness : clamped;
++        refreshTilesAndBrightnessUi();
 +    }
 +
 +    private void sendSettingsQuickAction(String action, String extraKey, int extraVal) {
@@ -73715,85 +74564,101 @@ index 00000000..21c0c065
 +        final boolean currentlyOn = state == WifiManager.WIFI_STATE_ENABLED
 +                || state == WifiManager.WIFI_STATE_ENABLING;
 +        final boolean next = !currentlyOn;
-+        if (mWifiManager.setWifiEnabled(next) && mBarView != null) {
-+            mBarView.updateWifi(next);
++        if (mWifiManager.setWifiEnabled(next)) {
++            mWifiEnabled = next;
++            refreshTilesAndBrightnessUi();
 +        } else {
 +            Toast.makeText(mContext, "Wi-Fi 전환 실패", Toast.LENGTH_SHORT).show();
 +        }
 +    }
 +
-+    private void cycleCpuProfile() {
-+        final int cur = mBarView != null ? mBarView.cpuProfile
-+                : clamp(SystemProperties.getInt(PROP_CPU_PROFILE, 1), 0, 2);
-+        setCpuProfile((cur + 1) % 3, true);
++    private void cycleRotation() {
++        // Cycle: 세로(0°) -> 가로(90°) -> 자동 회전 -> 세로(0°)
++        if (mAutoRotate) {
++            applyRotationSelection(Surface.ROTATION_0, false);
++        } else if (mUserRotation == Surface.ROTATION_90
++                || mUserRotation == Surface.ROTATION_270) {
++            applyRotationSelection(Surface.ROTATION_0, true);
++        } else {
++            applyRotationSelection(Surface.ROTATION_90, false);
++        }
 +    }
 +
-+    private static int refreshWaveformIndex(int waveform) {
-+        for (int i = 0; i < REFRESH_WAVEFORM_VALUES.length; i++) {
-+            if (REFRESH_WAVEFORM_VALUES[i] == waveform) {
-+                return i;
++    private void applyRotationSelection(int rotation, boolean autoRotate) {
++        mAutoRotate = autoRotate;
++        if (!autoRotate) {
++            mUserRotation = rotation;
++        }
++        refreshTilesAndBrightnessUi();
++        mWorker.execute(() -> {
++            try {
++                final IWindowManager wm = WindowManagerGlobal.getWindowManagerService();
++                if (wm != null) {
++                    if (autoRotate) {
++                        wm.thawRotation();
++                    } else {
++                        wm.freezeRotation(rotation);
++                    }
++                    return;
++                }
++            } catch (RemoteException | RuntimeException ignored) {
 +            }
-+        }
-+        return -1;
++            final ContentResolver cr = mContext.getContentResolver();
++            Settings.System.putIntForUser(cr, Settings.System.ACCELEROMETER_ROTATION,
++                    autoRotate ? 1 : 0, UserHandle.USER_CURRENT);
++            if (!autoRotate) {
++                Settings.System.putIntForUser(cr, Settings.System.USER_ROTATION,
++                        rotation, UserHandle.USER_CURRENT);
++            }
++        });
 +    }
 +
-+    private void cycleRefreshWaveform() {
-+        final int cur = mBarView != null ? mBarView.refreshWaveform : 2;
-+        final int idx = refreshWaveformIndex(cur);
-+        final int nextIdx = (idx < 0) ? 0 : (idx + 1) % REFRESH_WAVEFORM_VALUES.length;
-+        setRefreshWaveform(REFRESH_WAVEFORM_VALUES[nextIdx], true);
-+    }
-+
-+    private void setRefreshWaveform(int waveform, boolean showToast) {
-+        int idx = refreshWaveformIndex(waveform);
-+        if (idx < 0) {
-+            idx = 0;
-+            waveform = REFRESH_WAVEFORM_VALUES[0];
-+        }
-+        sendSettingsQuickAction(ACTION_SET_REFRESH_WAVEFORM, EXTRA_REFRESH_WAVEFORM, waveform);
-+        if (mBarView != null) {
-+            mBarView.updateControlStates(mBarView.frontlightLevel, waveform, mBarView.cpuProfile,
-+                    mBarView.activeEinkMode, mBarView.einkFilterActive);
-+        }
-+        if (showToast) {
-+            Toast.makeText(mContext, "새로고침 방식: " + REFRESH_WAVEFORM_LABELS[idx],
-+                    Toast.LENGTH_SHORT).show();
-+        }
-+    }
-+
-+    private void showRefreshWaveformDialog() {
-+        int wf = Settings.System.getIntForUser(
-+                mContext.getContentResolver(),
-+                SETTING_REFRESH_WAVEFORM, -1, UserHandle.USER_CURRENT);
-+        if (refreshWaveformIndex(wf) < 0) {
-+            wf = SystemProperties.getInt(PROP_REFRESH_WAVEFORM, 2);
-+        }
-+        final int checked = Math.max(0, refreshWaveformIndex(wf));
++    private void showRotationDialog() {
++        final int checked = mAutoRotate ? 4 : clamp(mUserRotation, 0, 3);
 +        final AlertDialog dialog = new AlertDialog.Builder(
 +                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-+                .setTitle("새로고침 방식 선택")
-+                .setSingleChoiceItems(REFRESH_WAVEFORM_LABELS, checked, (d, which) -> {
-+                    setRefreshWaveform(REFRESH_WAVEFORM_VALUES[which], true);
++                .setTitle("화면 방향")
++                .setSingleChoiceItems(ROTATION_LABELS, checked, (d, which) -> {
++                    if (which == 4) {
++                        applyRotationSelection(Surface.ROTATION_0, true);
++                    } else {
++                        applyRotationSelection(which, false);
++                    }
 +                    d.dismiss();
 +                })
-+                .setNeutralButton("상세 설정", (d, which) ->
-+                        launchComponent(SETTINGS_PACKAGE, REFRESH_DIALOG_ACTIVITY))
 +                .setNegativeButton(android.R.string.cancel, null)
 +                .create();
 +        presentEinkDialog(dialog);
 +    }
 +
++    private void cycleCpuProfile() {
++        final int cur = clamp(SystemProperties.getInt(PROP_CPU_PROFILE, mCpuProfile), 0, 2);
++        setCpuProfile((cur + 1) % 3, false);
++    }
++
 +    private void setCpuProfile(int mode, boolean showToast) {
 +        final int target = clamp(mode, 0, 2);
++        mCpuProfile = target;
 +        sendSettingsQuickAction(ACTION_SET_CPU_PROFILE, EXTRA_CPU_PROFILE, target);
-+        if (mBarView != null) {
-+            mBarView.updateControlStates(mBarView.frontlightLevel, mBarView.refreshWaveform, target,
-+                    mBarView.activeEinkMode, mBarView.einkFilterActive);
-+        }
++        refreshTilesAndBrightnessUi();
 +        if (showToast) {
 +            Toast.makeText(mContext, "CPU 모드: " + CPU_PROFILE_SHORT[target],
 +                    Toast.LENGTH_SHORT).show();
 +        }
++    }
++
++    private void showCpuProfileDialog() {
++        final int current = clamp(SystemProperties.getInt(PROP_CPU_PROFILE, mCpuProfile), 0, 2);
++        final AlertDialog dialog = new AlertDialog.Builder(
++                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
++                .setTitle("CPU 성능 모드")
++                .setSingleChoiceItems(CPU_PROFILE_LABELS, current, (d, which) -> {
++                    setCpuProfile(which, true);
++                    d.dismiss();
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .create();
++        presentEinkDialog(dialog);
 +    }
 +
 +    private void cleanBackgroundMemory() {
@@ -73865,30 +74730,94 @@ index 00000000..21c0c065
 +            final int count = killed;
 +
 +            mHandler.post(() -> {
++                final long mb = Math.max(0L, avail / (1024L * 1024L));
++                mRamText = mb + "M";
++                if (mVisible) {
++                    refreshTilesAndBrightnessUi();
++                }
 +                final String msg = "정리 완료 (" + count + "개): 여유 "
 +                        + Formatter.formatFileSize(mContext, avail)
 +                        + (freed > 0 ? " (+" + Formatter.formatFileSize(mContext, freed) + ")" : "");
 +                Toast.makeText(mContext, msg, Toast.LENGTH_SHORT).show();
-+                if (mVisible && mBarView != null) {
-+                    final long mb = Math.max(0L, avail / (1024L * 1024L));
-+                    mBarView.updateRamText(mb + "M");
-+                }
 +            });
 +        });
 +    }
 +
-+    private void showCpuProfileDialog() {
-+        int current = clamp(SystemProperties.getInt(PROP_CPU_PROFILE, 1), 0, 2);
-+        final AlertDialog dialog = new AlertDialog.Builder(
-+                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-+                .setTitle("CPU 성능 모드")
-+                .setSingleChoiceItems(CPU_PROFILE_LABELS, current, (d, which) -> {
-+                    setCpuProfile(which, true);
-+                    d.dismiss();
-+                })
-+                .setNegativeButton(android.R.string.cancel, null)
-+                .create();
-+        presentEinkDialog(dialog);
++    private void launchRunningApps() {
++        launchComponent(mContext.getPackageName(),
++                "com.android.systemui.ridi.ReaderRunningAppsActivity");
++    }
++
++    private void takeScreenshot() {
++        synchronized (mScreenshotLock) {
++            if (mScreenshotConnection != null) {
++                return;
++            }
++            final Intent serviceIntent = new Intent();
++            serviceIntent.setComponent(new ComponentName(
++                    mContext.getPackageName(), SCREENSHOT_SERVICE));
++            final ServiceConnection conn = new ServiceConnection() {
++                @Override
++                public void onServiceConnected(ComponentName name, IBinder service) {
++                    synchronized (mScreenshotLock) {
++                        if (mScreenshotConnection != this) {
++                            return;
++                        }
++                        final Messenger messenger = new Messenger(service);
++                        final Message msg = Message.obtain(
++                                null, WindowManager.TAKE_SCREENSHOT_FULLSCREEN);
++                        final ServiceConnection myConn = this;
++                        final Handler replyHandler = new Handler(mHandler.getLooper()) {
++                            @Override
++                            public void handleMessage(Message reply) {
++                                synchronized (mScreenshotLock) {
++                                    if (mScreenshotConnection == myConn) {
++                                        mContext.unbindService(mScreenshotConnection);
++                                        mScreenshotConnection = null;
++                                        mHandler.removeCallbacks(mScreenshotTimeout);
++                                    }
++                                }
++                            }
++                        };
++                        msg.replyTo = new Messenger(replyHandler);
++                        msg.arg1 = 0;
++                        msg.arg2 = 0;
++                        try {
++                            messenger.send(msg);
++                        } catch (RemoteException ignored) {
++                            resetScreenshotConnection();
++                        }
++                    }
++                }
++
++                @Override
++                public void onServiceDisconnected(ComponentName name) {
++                    synchronized (mScreenshotLock) {
++                        if (mScreenshotConnection == this) {
++                            resetScreenshotConnection();
++                        }
++                    }
++                }
++            };
++            if (mContext.bindServiceAsUser(serviceIntent, conn, Context.BIND_AUTO_CREATE,
++                    UserHandle.CURRENT)) {
++                mScreenshotConnection = conn;
++                mHandler.postDelayed(mScreenshotTimeout, 10000L);
++            }
++        }
++    }
++
++    private void resetScreenshotConnection() {
++        synchronized (mScreenshotLock) {
++            if (mScreenshotConnection != null) {
++                try {
++                    mContext.unbindService(mScreenshotConnection);
++                } catch (RuntimeException ignored) {
++                }
++                mScreenshotConnection = null;
++            }
++            mHandler.removeCallbacks(mScreenshotTimeout);
++        }
 +    }
 +
 +    private void showBatteryDialog() {
@@ -74040,7 +74969,6 @@ index 00000000..21c0c065
 +        root.setBackgroundColor(Color.WHITE);
 +        root.setPadding(p14, p8, p14, p12);
 +
-+        // Header row: title + compact inline status pill + [닫기]
 +        final LinearLayout header = new LinearLayout(mContext);
 +        header.setOrientation(LinearLayout.HORIZONTAL);
 +        header.setGravity(Gravity.CENTER_VERTICAL);
@@ -74058,15 +74986,12 @@ index 00000000..21c0c065
 +        titleWrap.addView(title);
 +
 +        final TextView statusPill = new TextView(mContext);
-+        statusPill.setTextColor(0xFF333333);
++        statusPill.setTextColor(COLOR_SECONDARY_TEXT);
 +        statusPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
 +        statusPill.setTypeface(Typeface.DEFAULT_BOLD);
 +        statusPill.setPadding(p8, Math.round(3f * d), p8, Math.round(3f * d));
-+        final GradientDrawable pillBg = new GradientDrawable();
-+        pillBg.setColor(0xFFF3F3F3);
-+        pillBg.setCornerRadius(radius);
-+        pillBg.setStroke(Math.max(1, Math.round(d)), 0xFFBBBBBB);
-+        statusPill.setBackground(pillBg);
++        statusPill.setBackground(makeBoxDrawable(
++                COLOR_SURFACE_FILL, radius, 0xFFBBBBBB, stroke1dp()));
 +        final LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        pillLp.setMarginStart(p8);
@@ -74081,7 +75006,6 @@ index 00000000..21c0c065
 +        header.addView(closeBtn);
 +        root.addView(header);
 +
-+        // Row 1: Inline 1-tap presets
 +        final String[] presetLabels = {"끄기", "독서", "야간", "주간"};
 +        final int[] presetBriPct = {0, 35, 15, 75};
 +        final int[] presetColPct = {-1, 40, 75, 20};
@@ -74095,11 +75019,8 @@ index 00000000..21c0c065
 +        final LinearLayout presetGroup = new LinearLayout(mContext);
 +        presetGroup.setOrientation(LinearLayout.HORIZONTAL);
 +
-+        // Row 2: Brightness inline row
-+        final int[] briPctSteps = {0, 20, 40, 60, 80, 100};
-+        final TextView[] briBtns = new TextView[briPctSteps.length];
++        final TextView[] briBtns = new TextView[BRI_PCT_STEPS.length];
 +
-+        // Row 3: Color temperature inline row
 +        final int[] colPctSteps = {0, 25, 50, 75, 100};
 +        final String[] colStepLabels = {"차갑게", "25%", "50%", "75%", "따뜻하게"};
 +        final TextView[] colBtns = new TextView[colPctSteps.length];
@@ -74130,8 +75051,8 @@ index 00000000..21c0c065
 +
 +            int nearestB = 0;
 +            int minBDiff = 999;
-+            for (int i = 0; i < briPctSteps.length; i++) {
-+                final int diff = Math.abs(briPctSteps[i] - bPct);
++            for (int i = 0; i < BRI_PCT_STEPS.length; i++) {
++                final int diff = Math.abs(BRI_PCT_STEPS[i] - bPct);
 +                if (diff < minBDiff) {
 +                    minBDiff = diff;
 +                    nearestB = i;
@@ -74181,7 +75102,6 @@ index 00000000..21c0c065
 +        presetRow.addView(presetGroup, overlayWeightedLp(d, 1f, 0));
 +        root.addView(presetRow);
 +
-+        // Brightness inline row
 +        final LinearLayout briRow = new LinearLayout(mContext);
 +        briRow.setOrientation(LinearLayout.HORIZONTAL);
 +        briRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -74203,9 +75123,9 @@ index 00000000..21c0c065
 +        });
 +        briGroup.addView(bMinus, overlayWeightedLp(d, 0.7f, p4));
 +
-+        for (int i = 0; i < briPctSteps.length; i++) {
-+            final int targetBri = Math.round((briPctSteps[i] / 100f) * maxBri);
-+            final TextView btn = makeOverlayBtn(d, briPctSteps[i] + "%", false);
++        for (int i = 0; i < BRI_PCT_STEPS.length; i++) {
++            final int targetBri = Math.round((BRI_PCT_STEPS[i] / 100f) * maxBri);
++            final TextView btn = makeOverlayBtn(d, BRI_PCT_STEPS[i] + "%", false);
 +            btn.setPadding(Math.round(2f * d), p4, Math.round(2f * d), p4);
 +            btn.setOnClickListener(v -> {
 +                final ReaderFrontlightController.State s =
@@ -74337,69 +75257,12 @@ index 00000000..21c0c065
 +            }
 +            if (mVisible) {
 +                syncSettingsValues();
++                refreshTilesAndBrightnessUi();
 +            }
 +        });
 +        mFrontlightDialog = dialog;
 +        refreshLightUi.run();
 +        dialog.show();
-+    }
-+
-+    private TextView makeOverlayInlineLabel(float d, String text) {
-+        final TextView tv = new TextView(mContext);
-+        tv.setText(text);
-+        tv.setTextColor(0xFF222222);
-+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+        tv.setTypeface(Typeface.DEFAULT_BOLD);
-+        tv.setGravity(Gravity.CENTER_VERTICAL);
-+        tv.setMaxLines(1);
-+        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-+                Math.round(58f * d), ViewGroup.LayoutParams.WRAP_CONTENT);
-+        lp.setMarginEnd(Math.round(4f * d));
-+        tv.setLayoutParams(lp);
-+        return tv;
-+    }
-+
-+    private TextView makeOverlayBtn(float d, String text, boolean selected) {
-+        final TextView tv = new TextView(mContext);
-+        tv.setText(text);
-+        tv.setGravity(Gravity.CENTER);
-+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+        tv.setTypeface(Typeface.DEFAULT_BOLD);
-+        tv.setMaxLines(1);
-+        tv.setEllipsize(TextUtils.TruncateAt.END);
-+        tv.setMinHeight(Math.round(34f * d));
-+        tv.setPadding(Math.round(6f * d), Math.round(4f * d),
-+                Math.round(6f * d), Math.round(4f * d));
-+        styleOverlayBtn(d, tv, selected);
-+        return tv;
-+    }
-+
-+    private static void styleOverlayBtn(float d, TextView tv, boolean selected) {
-+        final GradientDrawable gd = new GradientDrawable();
-+        gd.setCornerRadius(Math.round(6f * d));
-+        gd.setStroke(selected
-+                ? Math.max(1, Math.round(d))
-+                : Math.max(2, Math.round(1.5f * d)),
-+                selected ? Color.BLACK : 0xFF222222);
-+        gd.setColor(selected ? Color.BLACK : Color.WHITE);
-+        tv.setBackground(gd);
-+        tv.setTextColor(selected ? Color.WHITE : 0xFF111111);
-+    }
-+
-+    private static LinearLayout.LayoutParams overlayWeightedLp(
-+            float d, float weight, int marginEndPx) {
-+        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-+                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
-+        lp.setMarginEnd(marginEndPx);
-+        return lp;
-+    }
-+
-+    private static LinearLayout.LayoutParams overlayFooterLp(
-+            float d, float weight, int marginEndPx) {
-+        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-+                0, Math.round(40f * d), weight);
-+        lp.setMarginEnd(marginEndPx);
-+        return lp;
 +    }
 +
 +    public void showEinkCenter() {
@@ -74414,6 +75277,7 @@ index 00000000..21c0c065
 +        mEinkCenterDialog.show(() -> {
 +            if (mVisible) {
 +                syncSettingsValues();
++                refreshTilesAndBrightnessUi();
 +            }
 +        });
 +    }
@@ -74448,433 +75312,247 @@ index 00000000..21c0c065
 +        launchIntent(intent);
 +    }
 +
-+    private static int clamp(int value, int min, int max) {
-+        return Math.max(min, Math.min(max, value));
++    private TileView makeTile(String titleText, View.OnClickListener onClick,
++            View.OnLongClickListener onLongClick) {
++        final LinearLayout tile = new LinearLayout(mContext);
++        tile.setOrientation(LinearLayout.VERTICAL);
++        tile.setGravity(Gravity.CENTER);
++        tile.setMinimumHeight(dp(52));
++        tile.setPadding(dp(4), dp(7), dp(4), dp(7));
++        tile.setOnClickListener(onClick);
++        if (onLongClick != null) {
++            tile.setOnLongClickListener(onLongClick);
++        }
++
++        final TextView title = new TextView(mContext);
++        title.setText(titleText);
++        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        title.setGravity(Gravity.CENTER);
++        title.setMaxLines(1);
++        title.setEllipsize(TextUtils.TruncateAt.END);
++        tile.addView(title);
++
++        final TextView val = new TextView(mContext);
++        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
++        val.setTypeface(Typeface.DEFAULT_BOLD);
++        val.setGravity(Gravity.CENTER);
++        val.setMaxLines(1);
++        val.setEllipsize(TextUtils.TruncateAt.END);
++        final LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        valLp.topMargin = dp(2);
++        tile.addView(val, valLp);
++        return new TileView(tile, title, val);
 +    }
 +
-+    /** Single custom View rendering the 6 E-Ink top bar buttons via Canvas. */
-+    private final class TopQuickBarView extends View {
-+        private final float density;
-+        private final float scaledDensity;
-+        private final int barHeightPx;
-+        private final int touchSlop;
-+        private final int swipeDismissThresholdPx;
++    private void styleTile(TileView tv, boolean active) {
++        if (tv == null) return;
++        final int r = dp(6);
++        if (active) {
++            tv.root.setBackground(makeBoxDrawable(Color.BLACK, r, Color.BLACK, stroke1dp()));
++            tv.title.setTextColor(0xFFDDDDDD);
++            tv.value.setTextColor(Color.WHITE);
++        } else {
++            tv.root.setBackground(makeBoxDrawable(
++                    Color.WHITE, r, COLOR_PRIMARY_BORDER, stroke15dp()));
++            tv.title.setTextColor(COLOR_MUTED_TEXT);
++            tv.value.setTextColor(COLOR_PRIMARY_TEXT);
++        }
++    }
 +
-+        private final Paint fillPaint = new Paint();
-+        private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-+        private final Paint metaPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-+        private final RectF ovalRect = new RectF();
-+        private final Path gearPath = new Path();
-+        private final Rect[] buttonRects = new Rect[BTN_COUNT];
++    private TextView makeHeaderChip(String text, boolean primary) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextColor(primary ? COLOR_PRIMARY_TEXT : COLOR_LABEL_TEXT);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setPadding(dp(10), dp(4), dp(10), dp(4));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(6),
++                primary ? COLOR_PRIMARY_BORDER : 0xFFBBBBBB,
++                primary ? stroke15dp() : stroke1dp()));
++        return tv;
++    }
 +
-+        private int frontlightLevel = 0;
-+        private int refreshWaveform = 2;
-+        private int activeEinkMode = 0;
-+        private boolean einkFilterActive = false;
-+        private int cpuProfile = 1;
-+        private boolean wifiEnabled = false;
-+        private String ramText = "정리";
-+        private int batteryLevel = -1;
-+        private boolean batteryCharging = false;
++    private TextView makeInlineBarBtn(String text, boolean selected) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMaxLines(1);
++        tv.setEllipsize(TextUtils.TruncateAt.END);
++        tv.setMinHeight(dp(32));
++        tv.setPadding(dp(2), dp(4), dp(2), dp(4));
++        styleInlineBarBtn(tv, selected);
++        return tv;
++    }
 +
-+        private int pressedButton = -1;
-+        private float downX;
-+        private float downY;
-+        private boolean tracking;
-+        private boolean longPressed;
-+        private Runnable longPressRunnable;
++    private void styleInlineBarBtn(TextView tv, boolean selected) {
++        if (tv == null) return;
++        tv.setBackground(makeBoxDrawable(
++                selected ? Color.BLACK : Color.WHITE,
++                dp(6),
++                selected ? Color.BLACK : COLOR_PRIMARY_BORDER,
++                selected ? stroke1dp() : stroke15dp()));
++        tv.setTextColor(selected ? Color.WHITE : COLOR_PRIMARY_TEXT);
++    }
 +
-+        TopQuickBarView(Context context) {
++    private TextView makeOverlayInlineLabel(float d, String text) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setTextColor(COLOR_LABEL_TEXT);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setGravity(Gravity.CENTER_VERTICAL);
++        tv.setMaxLines(1);
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                Math.round(58f * d), ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMarginEnd(Math.round(4f * d));
++        tv.setLayoutParams(lp);
++        return tv;
++    }
++
++    private TextView makeOverlayBtn(float d, String text, boolean selected) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMaxLines(1);
++        tv.setEllipsize(TextUtils.TruncateAt.END);
++        tv.setMinHeight(Math.round(34f * d));
++        tv.setPadding(Math.round(6f * d), Math.round(4f * d),
++                Math.round(6f * d), Math.round(4f * d));
++        styleOverlayBtn(d, tv, selected);
++        return tv;
++    }
++
++    private static void styleOverlayBtn(float d, TextView tv, boolean selected) {
++        final GradientDrawable gd = new GradientDrawable();
++        gd.setCornerRadius(Math.round(6f * d));
++        gd.setStroke(selected
++                ? Math.max(1, Math.round(d))
++                : Math.max(2, Math.round(1.5f * d)),
++                selected ? Color.BLACK : COLOR_PRIMARY_BORDER);
++        gd.setColor(selected ? Color.BLACK : Color.WHITE);
++        tv.setBackground(gd);
++        tv.setTextColor(selected ? Color.WHITE : COLOR_PRIMARY_TEXT);
++    }
++
++    private static LinearLayout.LayoutParams overlayWeightedLp(
++            float d, float weight, int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private static LinearLayout.LayoutParams overlayFooterLp(
++            float d, float weight, int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, Math.round(40f * d), weight);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private LinearLayout.LayoutParams inlineBtnLp(float weight, int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private LinearLayout.LayoutParams weightedParams(int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private LinearLayout.LayoutParams marginEndParams(int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
++    }
++
++    private GradientDrawable makeBoxDrawable(int fillColor, int radiusPx,
++            int strokeColor, int strokePx) {
++        final GradientDrawable gd = new GradientDrawable();
++        gd.setColor(fillColor);
++        gd.setCornerRadius(radiusPx);
++        if (strokePx > 0) {
++            gd.setStroke(strokePx, strokeColor);
++        }
++        return gd;
++    }
++
++    private int dp(int v) {
++        return Math.round(v * mContext.getResources().getDisplayMetrics().density);
++    }
++
++    private int stroke1dp() {
++        return Math.max(1, dp(1));
++    }
++
++    private int stroke15dp() {
++        return Math.max(2, Math.round(1.5f * mContext.getResources().getDisplayMetrics().density));
++    }
++
++    private static int clamp(int value, int min, int max) {
++        return value < min ? min : (value > max ? max : value);
++    }
++
++    private static final class TileView {
++        final LinearLayout root;
++        final TextView title;
++        final TextView value;
++
++        TileView(LinearLayout root, TextView title, TextView value) {
++            this.root = root;
++            this.title = title;
++            this.value = value;
++        }
++    }
++
++    private static final class MaxHeightScrollView extends ScrollView {
++        private final int mMaxHeightPx;
++
++        MaxHeightScrollView(Context context, int maxHeightPx) {
 +            super(context);
-+            final DisplayMetrics dm = getResources().getDisplayMetrics();
-+            density = dm.density;
-+            scaledDensity = dm.scaledDensity;
-+            barHeightPx = Math.round(56f * density);
-+            touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
-+            swipeDismissThresholdPx = Math.round(24f * density);
-+
-+            for (int i = 0; i < BTN_COUNT; i++) {
-+                buttonRects[i] = new Rect();
-+            }
-+
-+            metaPaint.setColor(Color.BLACK);
-+            metaPaint.setTextSize(11f * scaledDensity);
-+            metaPaint.setTextAlign(Paint.Align.CENTER);
-+            metaPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL));
-+        }
-+
-+        void updateControlStates(int frontlight, int waveform, int cpu,
-+                int activeMode, boolean filterActive) {
-+            final int validWf = refreshWaveformIndex(waveform) >= 0 ? waveform : 2;
-+            final int clampedMode = clamp(activeMode, 0, 5);
-+            if (frontlightLevel != frontlight || refreshWaveform != validWf
-+                    || cpuProfile != cpu || activeEinkMode != clampedMode
-+                    || einkFilterActive != filterActive) {
-+                frontlightLevel = frontlight;
-+                refreshWaveform = validWf;
-+                cpuProfile = cpu;
-+                activeEinkMode = clampedMode;
-+                einkFilterActive = filterActive;
-+                invalidate();
-+            }
-+        }
-+
-+        void toggleFrontlightOptimistic() {
-+            frontlightLevel = frontlightLevel > 0 ? 0 : 30;
-+            invalidate();
-+        }
-+
-+        void updateWifi(boolean enabled) {
-+            if (wifiEnabled != enabled) {
-+                wifiEnabled = enabled;
-+                invalidate();
-+            }
-+        }
-+
-+        void updateRamText(String text) {
-+            if (text != null && !text.equals(ramText)) {
-+                ramText = text;
-+                invalidate();
-+            }
-+        }
-+
-+        void updateBatteryFromIntent(Intent intent) {
-+            final int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-+            final int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-+            final int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-+            final int pct = (level >= 0 && scale > 0) ? Math.round(level * 100f / scale) : -1;
-+            final boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
-+                    || status == BatteryManager.BATTERY_STATUS_FULL;
-+            if (pct != batteryLevel || charging != batteryCharging) {
-+                batteryLevel = pct;
-+                batteryCharging = charging;
-+                invalidate();
-+            }
++            mMaxHeightPx = maxHeightPx;
 +        }
 +
 +        @Override
 +        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-+            final int width = MeasureSpec.getSize(widthMeasureSpec);
-+            setMeasuredDimension(width, barHeightPx);
++            final int capped = MeasureSpec.makeMeasureSpec(mMaxHeightPx, MeasureSpec.AT_MOST);
++            super.onMeasure(widthMeasureSpec, capped);
++        }
++    }
++
++    private final class ControlCenterRootView extends LinearLayout {
++        ControlCenterRootView(Context context) {
++            super(context);
 +        }
 +
 +        @Override
-+        protected void onSizeChanged(int w, int h, int oldw, int oldh) {
-+            super.onSizeChanged(w, h, oldw, oldh);
-+            final int padH = Math.round(8f * density);
-+            final int usableW = Math.max(BTN_COUNT, w - padH * 2);
-+            final int bottom = h - Math.round(2f * density);
-+            for (int i = 0; i < BTN_COUNT; i++) {
-+                final int left = padH + (usableW * i) / BTN_COUNT;
-+                final int right = padH + (usableW * (i + 1)) / BTN_COUNT;
-+                buttonRects[i].set(left, 0, right, bottom);
++        public boolean dispatchTouchEvent(MotionEvent ev) {
++            if (ev.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
++                dismissImmediate();
++                return true;
 +            }
-+        }
-+
-+        @Override
-+        protected void onDraw(Canvas canvas) {
-+            final int w = getWidth();
-+            final int h = getHeight();
-+            fillPaint.setStyle(Paint.Style.FILL);
-+            fillPaint.setColor(Color.WHITE);
-+            canvas.drawRect(0, 0, w, h, fillPaint);
-+
-+            drawFrontlightIcon(canvas, buttonRects[BTN_FRONTLIGHT]);
-+            drawRefreshWaveformButton(canvas, buttonRects[BTN_WAVEFORM]);
-+            drawWifiIcon(canvas, buttonRects[BTN_WIFI]);
-+            drawCpuProfileButton(canvas, buttonRects[BTN_CPU]);
-+            drawRamCleanButton(canvas, buttonRects[BTN_RAM]);
-+            drawBatteryIndicator(canvas, buttonRects[BTN_BATTERY]);
-+            drawSettingsGear(canvas, buttonRects[BTN_SETTINGS]);
-+
-+            if (pressedButton >= 0 && pressedButton < BTN_COUNT) {
-+                fillPaint.setStyle(Paint.Style.FILL);
-+                fillPaint.setColor(0x28000000);
-+                canvas.drawRect(buttonRects[pressedButton], fillPaint);
-+            }
-+
-+            strokePaint.setStyle(Paint.Style.STROKE);
-+            strokePaint.setStrokeWidth(Math.max(2f, 1.5f * density));
-+            strokePaint.setColor(Color.BLACK);
-+            final float lineY = h - strokePaint.getStrokeWidth() / 2f;
-+            canvas.drawLine(0, lineY, w, lineY, strokePaint);
-+        }
-+
-+        private void drawFrontlightIcon(Canvas canvas, Rect r) {
-+            final boolean on = frontlightLevel > 0;
-+            final float cx = r.exactCenterX();
-+            final float cy = r.exactCenterY() - 5f * density;
-+            final int color = on ? Color.BLACK : 0xFF888888;
-+            strokePaint.setStyle(Paint.Style.STROKE);
-+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
-+            strokePaint.setColor(color);
-+            strokePaint.setStrokeWidth(1.8f * density);
-+
-+            canvas.drawCircle(cx, cy, 4.5f * density, strokePaint);
-+            final float r1 = 7f * density;
-+            final float r2 = 10f * density;
-+            final int rays = on ? 8 : 4;
-+            for (int i = 0; i < rays; i++) {
-+                final double ang = (Math.PI * 2.0 * i) / rays;
-+                final float cos = (float) Math.cos(ang);
-+                final float sin = (float) Math.sin(ang);
-+                canvas.drawLine(cx + r1 * cos, cy + r1 * sin,
-+                        cx + r2 * cos, cy + r2 * sin, strokePaint);
-+            }
-+            metaPaint.setColor(on ? Color.BLACK : 0xFF666666);
-+            canvas.drawText(on ? "조명" : "꺼짐", cx, r.bottom - 5f * density, metaPaint);
-+        }
-+
-+        private void drawRefreshWaveformButton(Canvas canvas, Rect r) {
-+            final float cx = r.exactCenterX();
-+            final float cy = r.exactCenterY() - 5f * density;
-+            final float hw = 17.5f * density;
-+            final float hh = 9f * density;
-+            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
-+            final boolean highlight = (activeEinkMode != 0 || einkFilterActive);
-+
-+            if (highlight) {
-+                fillPaint.setStyle(Paint.Style.FILL);
-+                fillPaint.setColor(Color.BLACK);
-+                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, fillPaint);
-+                metaPaint.setColor(Color.WHITE);
-+            } else {
-+                strokePaint.setStyle(Paint.Style.STROKE);
-+                strokePaint.setColor(Color.BLACK);
-+                strokePaint.setStrokeWidth(1.6f * density);
-+                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
-+                metaPaint.setColor(Color.BLACK);
-+            }
-+            final Paint.FontMetrics fm = metaPaint.getFontMetrics();
-+            canvas.drawText("E-Ink", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
-+
-+            metaPaint.setColor(Color.BLACK);
-+            canvas.drawText(ACTIVE_MODE_SHORT[activeEinkMode], cx, r.bottom - 5f * density, metaPaint);
-+        }
-+
-+        private void drawWifiIcon(Canvas canvas, Rect r) {
-+            final float cx = r.exactCenterX();
-+            final float cy = r.exactCenterY() + 1f * density;
-+            strokePaint.setStyle(Paint.Style.STROKE);
-+            strokePaint.setStrokeCap(Paint.Cap.ROUND);
-+            strokePaint.setColor(wifiEnabled ? Color.BLACK : 0xFF888888);
-+            strokePaint.setStrokeWidth(2f * density);
-+
-+            final float[] radii = {12f * density, 8f * density, 4.5f * density};
-+            for (float rad : radii) {
-+                ovalRect.set(cx - rad, cy - rad, cx + rad, cy + rad);
-+                canvas.drawArc(ovalRect, -135f, 90f, false, strokePaint);
-+            }
-+            fillPaint.setStyle(Paint.Style.FILL);
-+            fillPaint.setColor(wifiEnabled ? Color.BLACK : 0xFF888888);
-+            canvas.drawCircle(cx, cy, 1.8f * density, fillPaint);
-+
-+            if (!wifiEnabled) {
-+                strokePaint.setColor(Color.BLACK);
-+                canvas.drawLine(cx - 10f * density, cy - 12f * density,
-+                        cx + 10f * density, cy + 4f * density, strokePaint);
-+            }
-+            metaPaint.setColor(wifiEnabled ? Color.BLACK : 0xFF666666);
-+            canvas.drawText(wifiEnabled ? "Wi-Fi" : "끔", cx, r.bottom - 5f * density, metaPaint);
-+        }
-+
-+        private void drawCpuProfileButton(Canvas canvas, Rect r) {
-+            final float cx = r.exactCenterX();
-+            final float cy = r.exactCenterY() - 5f * density;
-+            final float hw = 15f * density;
-+            final float hh = 9f * density;
-+            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
-+            final int mode = clamp(cpuProfile, 0, 2);
-+
-+            if (mode == 2) {
-+                fillPaint.setStyle(Paint.Style.FILL);
-+                fillPaint.setColor(Color.BLACK);
-+                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, fillPaint);
-+                metaPaint.setColor(Color.WHITE);
-+            } else {
-+                strokePaint.setStyle(Paint.Style.STROKE);
-+                strokePaint.setColor(mode == 0 ? 0xFF777777 : Color.BLACK);
-+                strokePaint.setStrokeWidth((mode == 0 ? 1.4f : 1.6f) * density);
-+                canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
-+                metaPaint.setColor(mode == 0 ? 0xFF666666 : Color.BLACK);
-+            }
-+            final Paint.FontMetrics fm = metaPaint.getFontMetrics();
-+            canvas.drawText("CPU", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
-+
-+            metaPaint.setColor(mode == 0 ? 0xFF666666 : Color.BLACK);
-+            canvas.drawText(CPU_PROFILE_SHORT[mode], cx, r.bottom - 5f * density, metaPaint);
-+        }
-+
-+        private void drawRamCleanButton(Canvas canvas, Rect r) {
-+            final float cx = r.exactCenterX();
-+            final float cy = r.exactCenterY() - 5f * density;
-+            final float hw = 15f * density;
-+            final float hh = 9f * density;
-+            strokePaint.setStyle(Paint.Style.STROKE);
-+            strokePaint.setColor(Color.BLACK);
-+            strokePaint.setStrokeWidth(1.6f * density);
-+            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
-+            canvas.drawRoundRect(ovalRect, 2.5f * density, 2.5f * density, strokePaint);
-+
-+            metaPaint.setColor(Color.BLACK);
-+            final Paint.FontMetrics fm = metaPaint.getFontMetrics();
-+            canvas.drawText("RAM", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
-+            canvas.drawText(ramText, cx, r.bottom - 5f * density, metaPaint);
-+        }
-+
-+        private void drawBatteryIndicator(Canvas canvas, Rect r) {
-+            final float cx = r.exactCenterX();
-+            final float cy = r.exactCenterY() - 5f * density;
-+            final float bw = 24f * density;
-+            final float bh = 12f * density;
-+            final float left = cx - bw / 2f - 1f * density;
-+            final float top = cy - bh / 2f;
-+
-+            strokePaint.setStyle(Paint.Style.STROKE);
-+            strokePaint.setColor(Color.BLACK);
-+            strokePaint.setStrokeWidth(1.6f * density);
-+            canvas.drawRect(left, top, left + bw, top + bh, strokePaint);
-+
-+            fillPaint.setStyle(Paint.Style.FILL);
-+            fillPaint.setColor(Color.BLACK);
-+            canvas.drawRect(left + bw, cy - 3f * density,
-+                    left + bw + 2.5f * density, cy + 3f * density, fillPaint);
-+
-+            if (batteryLevel >= 0) {
-+                final float pad = 2f * density;
-+                final float innerW = Math.max(0f, (bw - 2f * pad) * (batteryLevel / 100f));
-+                canvas.drawRect(left + pad, top + pad, left + pad + innerW,
-+                        top + bh - pad, fillPaint);
-+            }
-+
-+            final String pctText = (batteryLevel >= 0 ? (batteryLevel + "%") : "--%")
-+                    + (batteryCharging ? "+" : "");
-+            metaPaint.setColor(Color.BLACK);
-+            canvas.drawText(pctText, cx, r.bottom - 5f * density, metaPaint);
-+        }
-+
-+        private void drawSettingsGear(Canvas canvas, Rect r) {
-+            final float cx = r.exactCenterX();
-+            final float cy = r.exactCenterY() - 5f * density;
-+            gearPath.reset();
-+            final int teeth = 8;
-+            final float rOuter = 9.5f * density;
-+            final float rInner = 6.8f * density;
-+            for (int i = 0; i < teeth * 2; i++) {
-+                final double angle = Math.PI * i / teeth;
-+                final float rad = (i % 2 == 0) ? rOuter : rInner;
-+                final float px = cx + (float) (Math.cos(angle) * rad);
-+                final float py = cy + (float) (Math.sin(angle) * rad);
-+                if (i == 0) {
-+                    gearPath.moveTo(px, py);
-+                } else {
-+                    gearPath.lineTo(px, py);
-+                }
-+            }
-+            gearPath.close();
-+
-+            strokePaint.setStyle(Paint.Style.STROKE);
-+            strokePaint.setColor(Color.BLACK);
-+            strokePaint.setStrokeWidth(1.8f * density);
-+            canvas.drawPath(gearPath, strokePaint);
-+            canvas.drawCircle(cx, cy, 3.2f * density, strokePaint);
-+
-+            metaPaint.setColor(Color.BLACK);
-+            canvas.drawText("설정", cx, r.bottom - 5f * density, metaPaint);
-+        }
-+
-+        private int hitTest(int x, int y) {
-+            for (int i = 0; i < BTN_COUNT; i++) {
-+                if (buttonRects[i].contains(x, y)) {
-+                    return i;
-+                }
-+            }
-+            return -1;
-+        }
-+
-+        private void cancelPendingLongPress() {
-+            if (longPressRunnable != null) {
-+                removeCallbacks(longPressRunnable);
-+                longPressRunnable = null;
-+            }
++            rescheduleAutoHide();
++            return super.dispatchTouchEvent(ev);
 +        }
 +
 +        @Override
 +        public boolean onTouchEvent(MotionEvent event) {
-+            final int action = event.getActionMasked();
-+            if (action == MotionEvent.ACTION_OUTSIDE) {
++            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
 +                dismissImmediate();
 +                return true;
 +            }
-+            switch (action) {
-+                case MotionEvent.ACTION_DOWN: {
-+                    downX = event.getX();
-+                    downY = event.getY();
-+                    tracking = true;
-+                    longPressed = false;
-+                    pressedButton = hitTest(Math.round(downX), Math.round(downY));
-+                    invalidate();
-+                    cancelPendingLongPress();
-+                    if (pressedButton >= 0) {
-+                        final int target = pressedButton;
-+                        longPressRunnable = () -> {
-+                            if (tracking && pressedButton == target) {
-+                                longPressed = true;
-+                                tracking = false;
-+                                pressedButton = -1;
-+                                invalidate();
-+                                handleLongPress(target);
-+                            }
-+                        };
-+                        postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
-+                    }
-+                    rescheduleAutoHide();
-+                    return true;
-+                }
-+                case MotionEvent.ACTION_MOVE: {
-+                    if (!tracking) {
-+                        return true;
-+                    }
-+                    final float dx = event.getX() - downX;
-+                    final float dy = event.getY() - downY;
-+                    if (dy < -swipeDismissThresholdPx) {
-+                        cancelPendingLongPress();
-+                        tracking = false;
-+                        pressedButton = -1;
-+                        dismissImmediate();
-+                        return true;
-+                    }
-+                    if (Math.hypot(dx, dy) > touchSlop) {
-+                        cancelPendingLongPress();
-+                        if (pressedButton >= 0) {
-+                            pressedButton = -1;
-+                            invalidate();
-+                        }
-+                    }
-+                    return true;
-+                }
-+                case MotionEvent.ACTION_UP: {
-+                    cancelPendingLongPress();
-+                    final int target = pressedButton;
-+                    final boolean fireTap = tracking && !longPressed && target >= 0;
-+                    tracking = false;
-+                    pressedButton = -1;
-+                    invalidate();
-+                    if (fireTap) {
-+                        handleTap(target);
-+                    }
-+                    return true;
-+                }
-+                case MotionEvent.ACTION_CANCEL:
-+                    cancelPendingLongPress();
-+                    tracking = false;
-+                    longPressed = false;
-+                    pressedButton = -1;
-+                    invalidate();
-+                    return true;
-+                default:
-+                    return super.onTouchEvent(event);
-+            }
++            return super.onTouchEvent(event);
 +        }
 +    }
 +}
@@ -77199,7 +77877,7 @@ index 971b286..58bfd29 100644
              throw new IllegalArgumentException("Unknown method: " + method);
          }
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..d340efd 100644
+index 6d48c45..46d66ea 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -6,40 +6,158 @@
@@ -77780,7 +78458,17 @@ index 6d48c45..d340efd 100644
      }
  
      /**
-@@ -283,7 +650,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -260,7 +627,8 @@ public class RidiReaderSettingsActivity extends Activity {
+     private String navBarTimeoutSummary() {
+         return (RidiBarSettings.isAlwaysVisible(getContentResolver())
+                 ? "전체화면에서 쓸어올린 뒤 " : "쓸어올린 뒤 ")
+-                + RidiBarSettings.getTimeoutSeconds(getContentResolver()) + "초간 표시";
++                + RidiBarSettings.getTimeoutSeconds(getContentResolver())
++                + "초간 표시 (상단 퀵바 공통)";
+     }
+ 
+     private int getScreenTimeoutMillis() {
+@@ -283,7 +651,7 @@ public class RidiReaderSettingsActivity extends Activity {
                  checked = i;
              }
          }
@@ -77789,7 +78477,7 @@ index 6d48c45..d340efd 100644
                  .setTitle("슬립 모드 타이머")
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      Settings.System.putInt(getContentResolver(),
-@@ -292,8 +659,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -292,8 +660,7 @@ public class RidiReaderSettingsActivity extends Activity {
                      dialog.dismiss();
                      showTab(TAB_DISPLAY);
                  })
@@ -77799,13 +78487,14 @@ index 6d48c45..d340efd 100644
      }
  
      private void pickNavBarTimeout() {
-@@ -310,15 +676,14 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -310,15 +677,14 @@ public class RidiReaderSettingsActivity extends Activity {
                  break;
              }
          }
 -        new AlertDialog.Builder(this)
+-                .setTitle("내비게이션 바 표시 시간")
 +        showEinkDialog(new AlertDialog.Builder(this)
-                 .setTitle("내비게이션 바 표시 시간")
++                .setTitle("내비게이션 바 · 상단 퀵바 표시 시간")
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      RidiBarSettings.setTimeoutSeconds(getContentResolver(), choices[which]);
                      dialog.dismiss();
@@ -77818,7 +78507,7 @@ index 6d48c45..d340efd 100644
      }
  
      /**
-@@ -375,8 +740,987 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,8 +741,987 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -78807,7 +79496,7 @@ index 6d48c45..d340efd 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1729,790 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1730,790 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -79599,7 +80288,7 @@ index 6d48c45..d340efd 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2520,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2521,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -79612,7 +80301,7 @@ index 6d48c45..d340efd 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2548,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2549,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
