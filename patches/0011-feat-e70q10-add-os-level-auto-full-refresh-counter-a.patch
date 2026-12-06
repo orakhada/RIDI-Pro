@@ -70063,6 +70063,229 @@ index f0d6b1e8..6f323672 100644
                  android:gravity="center"
                  android:maxLines="1"
                  android:text="@string/ridi_quick_wifi"
+diff --git a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_app_row.xml b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_app_row.xml
+index 9ee1c4c4..68271ab5 100644
+--- a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_app_row.xml
++++ b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_app_row.xml
+@@ -1,17 +1,17 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+     android:layout_width="match_parent"
+-    android:layout_height="56dp"
++    android:layout_height="58dp"
+     android:background="@drawable/ridi_notification_row_background"
+     android:gravity="center_vertical"
+     android:orientation="horizontal"
+-    android:paddingStart="16dp"
+-    android:paddingEnd="4dp">
++    android:paddingStart="14dp"
++    android:paddingEnd="14dp">
+ 
+     <ImageView
+         android:id="@+id/ridi_running_app_icon"
+-        android:layout_width="26dp"
+-        android:layout_height="26dp"
++        android:layout_width="28dp"
++        android:layout_height="28dp"
+         android:layout_marginEnd="12dp"
+         android:contentDescription="@null"
+         android:scaleType="centerInside" />
+@@ -31,27 +31,34 @@
+             android:includeFontPadding="false"
+             android:maxLines="1"
+             android:textColor="#ff000000"
+-            android:textSize="17sp"
++            android:textSize="14.5sp"
+             android:textStyle="bold" />
+ 
+         <TextView
+             android:id="@+id/ridi_running_app_state"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
++            android:layout_marginTop="2dp"
+             android:ellipsize="end"
+             android:includeFontPadding="false"
+             android:maxLines="1"
+-            android:textColor="#ff444444"
+-            android:textSize="13sp" />
++            android:textColor="#ff555555"
++            android:textSize="11.5sp" />
+     </LinearLayout>
++
+     <TextView
+         android:id="@+id/ridi_running_app_stop"
+-        android:layout_width="48dp"
+-        android:layout_height="48dp"
+-        android:background="@drawable/ridi_quick_cell_background"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:minHeight="30dp"
+         android:gravity="center"
+         android:focusable="true"
+-        android:text="×"
+-        android:textColor="#ff000000"
+-        android:textSize="28sp" />
++        android:paddingStart="10dp"
++        android:paddingEnd="10dp"
++        android:paddingTop="4dp"
++        android:paddingBottom="4dp"
++        android:text="종료"
++        android:textColor="#ff222222"
++        android:textSize="11.5sp"
++        android:textStyle="bold" />
+ </LinearLayout>
+diff --git a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml
+index 1056dafc..111245c6 100644
+--- a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml
++++ b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml
+@@ -1,58 +1,64 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    android:id="@+id/ridi_running_apps_root"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content"
+-    android:background="@drawable/ridi_panel_background"
++    android:background="#ffffffff"
+     android:orientation="vertical">
+ 
+     <LinearLayout
+         android:layout_width="match_parent"
+-        android:layout_height="48dp"
++        android:layout_height="wrap_content"
+         android:gravity="center_vertical"
+         android:orientation="horizontal"
+-        android:paddingStart="4dp"
+-        android:paddingEnd="4dp">
+-
+-        <ImageView
+-            android:layout_width="40dp"
+-            android:layout_height="40dp"
+-            android:contentDescription="@null"
+-            android:padding="8dp"
+-            android:src="@drawable/ridi_quick_running_apps" />
++        android:paddingStart="14dp"
++        android:paddingEnd="14dp"
++        android:paddingTop="10dp"
++        android:paddingBottom="10dp">
+ 
+         <TextView
+             android:layout_width="0dp"
+-            android:layout_height="match_parent"
++            android:layout_height="wrap_content"
+             android:layout_weight="1"
+             android:gravity="center_vertical"
+-            android:paddingStart="7dp"
+             android:text="@string/ridi_running_apps_title"
+             android:textColor="#ff000000"
+-            android:textSize="18sp"
++            android:textSize="17sp"
+             android:textStyle="bold" />
+ 
+         <TextView
+             android:id="@+id/ridi_running_apps_close"
+-            android:layout_width="48dp"
+-            android:layout_height="48dp"
+-            android:background="@drawable/ridi_quick_cell_background"
++            android:layout_width="wrap_content"
++            android:layout_height="wrap_content"
++            android:minHeight="30dp"
+             android:gravity="center"
+-            android:text="×"
+-            android:textColor="#ff000000"
+-            android:textSize="28sp" />
++            android:paddingStart="10dp"
++            android:paddingEnd="10dp"
++            android:paddingTop="4dp"
++            android:paddingBottom="4dp"
++            android:text="닫기"
++            android:textColor="#ff111111"
++            android:textSize="12sp"
++            android:textStyle="bold" />
+     </LinearLayout>
+ 
++    <View
++        android:layout_width="match_parent"
++        android:layout_height="1dp"
++        android:background="#ffe0e0e0" />
++
+     <FrameLayout
++        android:id="@+id/ridi_running_apps_list_wrap"
+         android:layout_width="match_parent"
+-        android:layout_height="500dp"
++        android:layout_height="wrap_content"
+         android:background="#ffffffff">
+ 
+         <com.android.systemui.ridi.ReaderEinkListView
+             android:id="@+id/ridi_running_apps_list"
+             android:layout_width="match_parent"
+-            android:layout_height="match_parent"
++            android:layout_height="wrap_content"
+             android:cacheColorHint="#ffffffff"
+-            android:divider="#ff999999"
++            android:divider="#ffe6e6e6"
+             android:dividerHeight="1dp"
+             android:drawSelectorOnTop="false"
+             android:fadingEdge="none"
+@@ -64,26 +70,33 @@
+         <TextView
+             android:id="@+id/ridi_running_apps_empty"
+             android:layout_width="match_parent"
+-            android:layout_height="match_parent"
++            android:layout_height="wrap_content"
+             android:gravity="center"
++            android:paddingStart="16dp"
++            android:paddingEnd="16dp"
++            android:paddingTop="32dp"
++            android:paddingBottom="32dp"
+             android:text="@string/ridi_running_apps_empty"
+-            android:textColor="#ff333333"
+-            android:textSize="16sp" />
++            android:textColor="#ff666666"
++            android:textSize="13sp" />
+     </FrameLayout>
+ 
+     <View
+         android:layout_width="match_parent"
+         android:layout_height="1dp"
+-        android:background="#ff777777" />
++        android:background="#ffe0e0e0" />
+ 
+-    <Button
++    <TextView
+         android:id="@+id/ridi_running_apps_clear"
+         android:layout_width="match_parent"
+-        android:layout_height="48dp"
+-        android:background="@drawable/ridi_quick_cell_background"
++        android:layout_height="40dp"
++        android:layout_marginStart="12dp"
++        android:layout_marginEnd="12dp"
++        android:layout_marginTop="8dp"
++        android:layout_marginBottom="10dp"
+         android:gravity="center"
+         android:text="@string/ridi_running_apps_clear"
+-        android:textColor="#ff000000"
+-        android:textSize="15sp"
++        android:textColor="#ffffffff"
++        android:textSize="13sp"
+         android:textStyle="bold" />
+ </LinearLayout>
+diff --git a/frameworks/base/packages/SystemUI/res/values/ridi_reader_strings.xml b/frameworks/base/packages/SystemUI/res/values/ridi_reader_strings.xml
+index 16b83717..fb7d8485 100644
+--- a/frameworks/base/packages/SystemUI/res/values/ridi_reader_strings.xml
++++ b/frameworks/base/packages/SystemUI/res/values/ridi_reader_strings.xml
+@@ -2,9 +2,9 @@
+ <resources>
+     <string name="ridi_quick_panel_title">빠른 설정</string>
+     <string name="ridi_quick_refresh">새로고침</string>
+-    <string name="ridi_running_apps_clear">모두 지우기</string>
+-    <string name="ridi_running_apps_title">실행 중인 앱</string>
+-    <string name="ridi_running_apps_empty">실행 중인 앱이 없습니다.</string>
++    <string name="ridi_running_apps_clear">모두 종료</string>
++    <string name="ridi_running_apps_title">최근 앱</string>
++    <string name="ridi_running_apps_empty">최근 사용한 앱이 없습니다.</string>
+     <string name="ridi_running_apps_loading">앱 목록을 확인하고 있습니다.</string>
+     <string name="ridi_running_apps_error">앱 목록을 가져오지 못했습니다.</string>
+     <string name="ridi_running_apps_stop_error">앱을 종료하지 못했습니다.</string>
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderFrontlightController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderFrontlightController.java
 index 215f5d45..d597af14 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderFrontlightController.java
@@ -70323,12 +70546,16 @@ index b8e7d37c..3700cf9a 100644
  
      private void showFrontlightError() {
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
-index aa8a8056..ba50c7cd 100644
+index aa8a8056..20c33d98 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
-@@ -9,8 +9,10 @@ import android.content.pm.PackageManager;
+@@ -7,10 +7,14 @@ import android.content.Intent;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
  import android.content.pm.ResolveInfo;
++import android.graphics.Color;
  import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
  import android.os.Bundle;
 +import android.os.Debug;
  import android.os.Process;
@@ -70337,7 +70564,110 @@ index aa8a8056..ba50c7cd 100644
  import android.util.DisplayMetrics;
  import android.util.Log;
  import android.view.LayoutInflater;
-@@ -151,36 +153,127 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -44,8 +48,9 @@ public class ReaderRunningAppsActivity extends Activity {
+     private ActivityManager mActivityManager;
+     private AppAdapter mAdapter;
+     private ListView mList;
++    private View mListWrap;
+     private TextView mEmpty;
+-    private View mClear;
++    private TextView mClear;
+     private int mGeneration;
+     private boolean mResumed;
+     private boolean mStopping;
+@@ -60,14 +65,22 @@ public class ReaderRunningAppsActivity extends Activity {
+         setContentView(R.layout.ridi_reader_running_apps);
+         getWindow().getDecorView().setElevation(0f);
+         mActivityManager = getSystemService(ActivityManager.class);
++        final float d = getResources().getDisplayMetrics().density;
++        final int r6 = Math.round(6f * d);
++        findViewById(R.id.ridi_running_apps_root).setBackground(
++                makeBox(Color.WHITE, r6, Color.BLACK, Math.max(2, Math.round(1.5f * d))));
++        mListWrap = findViewById(R.id.ridi_running_apps_list_wrap);
+         mList = findViewById(R.id.ridi_running_apps_list);
+         mEmpty = findViewById(R.id.ridi_running_apps_empty);
+         mClear = findViewById(R.id.ridi_running_apps_clear);
+-        mClear.setEnabled(false);
++        updateClearButtonState(false);
+         mClear.setOnClickListener(v -> stopApps(new ArrayList<>(mApps)));
+         mAdapter = new AppAdapter();
+         mList.setAdapter(mAdapter);
+-        findViewById(R.id.ridi_running_apps_close).setOnClickListener(v -> finish());
++        final View closeBtn = findViewById(R.id.ridi_running_apps_close);
++        closeBtn.setBackground(
++                makeBox(Color.WHITE, r6, 0xFF222222, Math.max(2, Math.round(1.5f * d))));
++        closeBtn.setOnClickListener(v -> finish());
+     }
+ 
+     @Override
+@@ -113,6 +126,7 @@ public class ReaderRunningAppsActivity extends Activity {
+         mClear.setEnabled(false);
+         final int user = ActivityManager.getCurrentUser();
+         if (mApps.isEmpty()) {
++            updateListWrapHeight(0);
+             mList.setVisibility(View.GONE);
+             mEmpty.setText(R.string.ridi_running_apps_loading);
+             mEmpty.setVisibility(View.VISIBLE);
+@@ -133,15 +147,57 @@ public class ReaderRunningAppsActivity extends Activity {
+                 mApps.clear();
+                 mApps.addAll(result);
+                 mAdapter.notifyDataSetChanged();
+-                mClear.setEnabled(!mStopping && !result.isEmpty());
++                updateClearButtonState(!mStopping && !result.isEmpty());
++                updateListWrapHeight(result.size());
+                 mList.setVisibility(result.isEmpty() ? View.GONE : View.VISIBLE);
+                 mEmpty.setText(error ? R.string.ridi_running_apps_error
+                         : R.string.ridi_running_apps_empty);
+                 mEmpty.setVisibility(result.isEmpty() ? View.VISIBLE : View.GONE);
++                ReaderEinkRefresh.invalidate(getWindow().getDecorView());
+             });
+         });
+     }
+ 
++    private void updateListWrapHeight(int count) {
++        if (mListWrap == null || mList == null) return;
++        final float d = getResources().getDisplayMetrics().density;
++        final ViewGroup.LayoutParams wrapLp = mListWrap.getLayoutParams();
++        final ViewGroup.LayoutParams listLp = mList.getLayoutParams();
++        if (count > 7) {
++            wrapLp.height = Math.round(420f * d);
++            listLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
++        } else {
++            wrapLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
++            listLp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
++        }
++        mListWrap.setLayoutParams(wrapLp);
++        mList.setLayoutParams(listLp);
++    }
++
++    private void updateClearButtonState(boolean enabled) {
++        if (mClear == null) return;
++        final float d = getResources().getDisplayMetrics().density;
++        final int r6 = Math.round(6f * d);
++        mClear.setEnabled(enabled);
++        if (enabled) {
++            mClear.setBackground(makeBox(Color.BLACK, r6, Color.BLACK, Math.max(1, Math.round(d))));
++            mClear.setTextColor(Color.WHITE);
++        } else {
++            mClear.setBackground(makeBox(0xFFF3F3F3, r6, 0xFFCCCCCC, Math.max(1, Math.round(d))));
++            mClear.setTextColor(0xFF999999);
++        }
++    }
++
++    private static GradientDrawable makeBox(int fill, int radius, int strokeColor, int strokePx) {
++        final GradientDrawable gd = new GradientDrawable();
++        gd.setColor(fill);
++        gd.setCornerRadius(radius);
++        if (strokePx > 0) {
++            gd.setStroke(strokePx, strokeColor);
++        }
++        return gd;
++    }
++
+     private List<AppEntry> collectApps(int user) {
+         final PackageManager pm = getPackageManager();
+         final Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+@@ -151,36 +207,127 @@ public class ReaderRunningAppsActivity extends Activity {
          }
          final Set<Integer> protectedUids = new HashSet<>();
          protectedUids.add(Process.myUid());
@@ -70350,7 +70680,7 @@ index aa8a8056..ba50c7cd 100644
          if (home != null && home.activityInfo != null) {
              protectedUids.add(home.activityInfo.applicationInfo.uid);
 +            protectedPkgs.add(home.activityInfo.packageName);
-         }
++        }
 +
 +        final Map<String, Integer> recentRank = new HashMap<>();
 +        final Map<String, Integer> recentTaskIds = new HashMap<>();
@@ -70393,7 +70723,7 @@ index aa8a8056..ba50c7cd 100644
 +            if (slash > 0) {
 +                protectedImePackages.add(defaultIme.substring(0, slash));
 +            }
-+        }
+         }
 +        for (String imePkg : protectedImePackages) {
 +            try {
 +                protectedUids.add(pm.getApplicationInfoAsUser(imePkg, 0, user).uid);
@@ -70468,7 +70798,7 @@ index aa8a8056..ba50c7cd 100644
                  // User-installed background apps are included even without a launcher icon.
                  // System daemons without an app entry are not user stop targets.
                  if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0
-@@ -188,19 +281,69 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -188,19 +335,69 @@ public class ReaderRunningAppsActivity extends Activity {
                  if ((info.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
                          || protectedUids.contains(info.uid)
                          || UserHandle.getAppId(info.uid) < Process.FIRST_APPLICATION_UID) continue;
@@ -70539,7 +70869,16 @@ index aa8a8056..ba50c7cd 100644
      private void stopApp(AppEntry app) {
          stopApps(Collections.singletonList(app));
      }
-@@ -216,6 +359,9 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -208,7 +405,7 @@ public class ReaderRunningAppsActivity extends Activity {
+     private void stopApps(List<AppEntry> targets) {
+         if (mStopping || targets.isEmpty()) return;
+         mStopping = true;
+-        mClear.setEnabled(false);
++        updateClearButtonState(false);
+         ++mGeneration; // Discard any in-flight snapshot from before the stop.
+         mAdapter.notifyDataSetChanged();
+         mWorker.execute(() -> {
+@@ -216,6 +413,9 @@ public class ReaderRunningAppsActivity extends Activity {
              for (AppEntry app : targets) {
                  try {
                      mActivityManager.forceStopPackageAsUser(app.packageName, app.user);
@@ -70549,7 +70888,7 @@ index aa8a8056..ba50c7cd 100644
                  } catch (RuntimeException e) {
                      // Continue stopping the remaining apps if one stop fails.
                      Log.w(TAG, "Unable to stop " + app.packageName, e);
-@@ -238,21 +384,57 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -238,21 +438,57 @@ public class ReaderRunningAppsActivity extends Activity {
          final String label;
          final Drawable icon;
          final int importance;
@@ -70612,7 +70951,7 @@ index aa8a8056..ba50c7cd 100644
          }
      }
  
-@@ -262,18 +444,23 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -262,18 +498,26 @@ public class ReaderRunningAppsActivity extends Activity {
          @Override public long getItemId(int position) { return position; }
          @Override
          public View getView(int position, View view, ViewGroup parent) {
@@ -70638,6 +70977,9 @@ index aa8a8056..ba50c7cd 100644
 +            holder.state.setText(app.state());
 +            holder.stop.setContentDescription(getString(R.string.ridi_running_app_stop, app.label));
 +            holder.stop.setEnabled(!mStopping);
++            final float d = getResources().getDisplayMetrics().density;
++            holder.stop.setBackground(makeBox(Color.WHITE, Math.round(6f * d),
++                    0xFFBBBBBB, Math.max(1, Math.round(d))));
 +            holder.stop.setOnClickListener(v -> stopApp(app));
 +            view.setOnClickListener(v -> launchApp(app));
              return view;
@@ -71454,7 +71796,7 @@ index aaa569c5..7e61f25e 100644
                              || E70Q10_FALLBACK_HOME_PACKAGE.equals(pkg.packageName))
                      && !"quicken".equals(packageCompilerFilter)) {
 diff --git a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
-index fa166411..31d648b1 100644
+index fa166411..a586d8fe 100644
 --- a/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 +++ b/frameworks/base/services/core/java/com/android/server/policy/PhoneWindowManager.java
 @@ -21,6 +21,7 @@ import static android.Manifest.permission.SYSTEM_ALERT_WINDOW;
@@ -71475,16 +71817,18 @@ index fa166411..31d648b1 100644
  import android.app.IUiModeManager;
  import android.app.ProgressDialog;
  import android.app.SearchManager;
-@@ -360,6 +363,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -360,6 +363,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              "com.android.systemui.screenshot.ScreenshotServiceErrorReceiver";
      private static final ComponentName RIDI_QUICK_PANEL_COMPONENT = new ComponentName(
              SYSUI_PACKAGE, "com.android.systemui.ridi.ReaderQuickPanelActivity");
 +    private static final String ACTION_RIDI_SHOW_TOP_BAR =
 +            "com.android.systemui.ridi.ACTION_SHOW_TOP_BAR";
++    private static final String ACTION_RIDI_SHOW_EINK_CENTER =
++            "com.android.systemui.ridi.ACTION_SHOW_EINK_CENTER";
  
      /**
       * Keyguard stuff
-@@ -778,6 +783,373 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -778,6 +785,391 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      private RidiWifiSleepController mRidiWifiSleepController;
      private boolean mRidiQuickKeyLongPressed;
      private final RidiPageRefreshChord mRidiPageRefreshChord = new RidiPageRefreshChord();
@@ -71529,6 +71873,7 @@ index fa166411..31d648b1 100644
 +    private static final int RIDI_BTN_ACTION_ROTATION = 7;
 +    private static final int RIDI_BTN_ACTION_SCREENSHOT = 8;
 +    private static final int RIDI_BTN_ACTION_POWER_MENU = 9;
++    private static final int RIDI_BTN_ACTION_EINK_CENTER = 10;
 +
 +    private volatile int mRidiQuickKeyShortAction = RIDI_BTN_ACTION_BACK;
 +    private volatile int mRidiQuickKeyDoubleAction = RIDI_BTN_ACTION_NONE;
@@ -71659,17 +72004,22 @@ index fa166411..31d648b1 100644
 +                    launchHomeFromHotKey();
 +                    break;
 +                case RIDI_BTN_ACTION_RECENTS:
-+                    toggleRecentApps();
++                    if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)) {
++                        final Intent intent = new Intent();
++                        intent.setComponent(new ComponentName(SYSUI_PACKAGE,
++                                "com.android.systemui.ridi.ReaderRunningAppsActivity"));
++                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
++                                | Intent.FLAG_ACTIVITY_NO_ANIMATION
++                                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
++                                | Intent.FLAG_ACTIVITY_SINGLE_TOP);
++                        startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
++                    } else {
++                        toggleRecentApps();
++                    }
 +                    break;
-+                case RIDI_BTN_ACTION_QUICK_PANEL: {
-+                    final Intent intent = new Intent();
-+                    intent.setComponent(RIDI_QUICK_PANEL_COMPONENT);
-+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP
-+                            | Intent.FLAG_ACTIVITY_NO_ANIMATION);
-+                    startActivityAsUser(intent, UserHandle.CURRENT_OR_SELF);
++                case RIDI_BTN_ACTION_QUICK_PANEL:
++                    showRidiTopQuickBar();
 +                    break;
-+                }
 +                case RIDI_BTN_ACTION_FULL_REFRESH:
 +                    resetRidiAutoFullRefreshCounter();
 +                    requestRidiPageRefresh();
@@ -71686,6 +72036,18 @@ index fa166411..31d648b1 100644
 +                case RIDI_BTN_ACTION_POWER_MENU:
 +                    showGlobalActionsInternal();
 +                    break;
++                case RIDI_BTN_ACTION_EINK_CENTER: {
++                    if (!isUserSetupComplete() || isKeyguardShowingAndNotOccluded()) {
++                        break;
++                    }
++                    final Intent intent = new Intent(ACTION_RIDI_SHOW_EINK_CENTER);
++                    intent.setPackage(SYSUI_PACKAGE);
++                    intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND
++                            | Intent.FLAG_RECEIVER_REGISTERED_ONLY);
++                    mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT,
++                            android.Manifest.permission.STATUS_BAR_SERVICE);
++                    break;
++                }
 +                default:
 +                    break;
 +            }
@@ -71858,7 +72220,7 @@ index fa166411..31d648b1 100644
  
      private boolean isRidiPageKey(KeyEvent event) {
          final int scan = event.getScanCode();
-@@ -789,12 +1161,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -789,12 +1181,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private boolean isRidiPageRefreshEnabled() {
@@ -71873,7 +72235,7 @@ index fa166411..31d648b1 100644
              final IBinder compositor = ServiceManager.getService("SurfaceFlinger");
              if (compositor == null) return;
              final Parcel data = Parcel.obtain();
-@@ -820,12 +1192,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -820,12 +1212,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          @Override
          public void run() {
              mRidiQuickKeyLongPressed = true;
@@ -71889,7 +72251,7 @@ index fa166411..31d648b1 100644
          }
      };
  
-@@ -1034,6 +1403,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1034,6 +1423,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              resolver.registerContentObserver(Settings.System.getUriFor(
                      RidiPageRefreshChord.SETTING), false, this,
                      UserHandle.USER_ALL);
@@ -71944,7 +72306,7 @@ index fa166411..31d648b1 100644
              updateSettings();
          }
  
-@@ -1467,7 +1884,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1467,7 +1904,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
  
          if (count == 2) {
@@ -71958,7 +72320,7 @@ index fa166411..31d648b1 100644
          } else if (count == 3) {
              powerMultiPressAction(eventTime, interactive, mTriplePressOnPowerBehavior);
          } else if (interactive && !mBeganFromNonInteractive) {
-@@ -1562,7 +1984,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1562,7 +2004,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          if (mTriplePressOnPowerBehavior != MULTI_PRESS_POWER_NOTHING) {
              return 3;
          }
@@ -71969,7 +72331,7 @@ index fa166411..31d648b1 100644
              return 2;
          }
          return 1;
-@@ -1764,6 +2188,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -1764,6 +2208,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      }
  
      private void handleShortPressOnHome() {
@@ -71979,7 +72341,7 @@ index fa166411..31d648b1 100644
          // Turn on the connected TV and switch HDMI input if we're a HDMI playback device.
          final HdmiControl hdmiControl = getHdmiControl();
          if (hdmiControl != null) {
-@@ -2078,6 +2505,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2078,6 +2525,10 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  new SystemGesturesPointerEventListener.Callbacks() {
                      @Override
                      public void onSwipeFromTop() {
@@ -71990,7 +72352,7 @@ index fa166411..31d648b1 100644
                          if (mStatusBar != null) {
                              requestTransientBars(mStatusBar);
                          }
-@@ -2140,6 +2571,65 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2140,6 +2591,65 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                  });
          mImmersiveModeConfirmation = new ImmersiveModeConfirmation(mContext);
          mWindowManagerFuncs.registerPointerEventListener(mSystemGestures);
@@ -72056,7 +72418,7 @@ index fa166411..31d648b1 100644
  
          mVibrator = (Vibrator)context.getSystemService(Context.VIBRATOR_SERVICE);
          mLongPressVibePattern = getLongIntArray(mContext.getResources(),
-@@ -2342,6 +2832,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -2342,6 +2852,51 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              // InputReader/InputDispatcher must not wait for SettingsProvider IPC per key.
              mRidiPageRefreshEnabled = Settings.System.getIntForUser(resolver,
                      RidiPageRefreshChord.SETTING, 0, UserHandle.USER_CURRENT) != 0;
@@ -72108,7 +72470,7 @@ index fa166411..31d648b1 100644
              final boolean alwaysVisible = Settings.System.getIntForUser(resolver,
                      PolicyControl.RIDI_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) != 0;
              if (mRidiNavAlwaysVisible != alwaysVisible) {
-@@ -3396,11 +3931,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3396,11 +3951,54 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          final boolean canceled = event.isCanceled();
  
          if (SystemProperties.getBoolean("ro.ridi.eink_mode", false) && isRidiPageKey(event)) {
@@ -72163,7 +72525,7 @@ index fa166411..31d648b1 100644
          }
  
          /*
-@@ -3411,14 +3989,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -3411,14 +4009,28 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          if (SystemProperties.getBoolean("ro.ridi.eink_mode", false)
                  && keyCode == KeyEvent.KEYCODE_F1) {
              if (down && repeatCount == 0) {
@@ -72195,7 +72557,7 @@ index fa166411..31d648b1 100644
                  }
                  mRidiQuickKeyLongPressed = false;
              }
-@@ -5802,6 +6394,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -5802,6 +6414,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      @Override
      public int focusChangedLw(WindowState lastFocus, WindowState newFocus) {
          mFocusedWindow = newFocus;
@@ -72214,7 +72576,7 @@ index fa166411..31d648b1 100644
          if ((updateSystemUiVisibilityLw()&SYSTEM_UI_CHANGING_LAYOUT) != 0) {
              // If the navigation bar has been hidden or shown, we need to do another
              // layout pass to update that window.
-@@ -6066,7 +6670,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6066,7 +6690,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
              if (mRidiPageRefreshChord.onKey(keyCode == KeyEvent.KEYCODE_PAGE_UP,
                      down, event.getRepeatCount(), canceled, event.getDeviceId(),
                      event.getEventTime(), isRidiPageRefreshEnabled(), interactive)) {
@@ -72224,7 +72586,7 @@ index fa166411..31d648b1 100644
              }
          }
  
-@@ -6755,6 +7360,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6755,6 +7380,17 @@ public class PhoneWindowManager implements WindowManagerPolicy {
          }
      };
  
@@ -72242,7 +72604,7 @@ index fa166411..31d648b1 100644
      private void requestTransientBars(WindowState swipeTarget) {
          synchronized (mWindowManagerFuncs.getWindowManagerLock()) {
              if (!isUserSetupComplete()) {
-@@ -6783,6 +7399,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6783,6 +7419,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      public void startedGoingToSleep(int why) {
          if (DEBUG_WAKEUP) Slog.i(TAG, "Started going to sleep... (why=" + why + ")");
  
@@ -72251,7 +72613,7 @@ index fa166411..31d648b1 100644
          mGoingToSleep = true;
          mRequestedOrGoingToSleep = true;
  
-@@ -6821,6 +7439,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+@@ -6821,6 +7459,7 @@ public class PhoneWindowManager implements WindowManagerPolicy {
      // Called on the PowerManager's Notifier thread.
      @Override
      public void startedWakingUp() {
@@ -73396,10 +73758,10 @@ index 00000000..640a8eba
 +}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..cb7b76eb
+index 00000000..19266990
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,2156 @@
+@@ -0,0 +1,2197 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -73503,7 +73865,11 @@ index 00000000..cb7b76eb
 +            "com.android.settings.ridi.ACTION_SLEEP_NOW";
 +    private static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
++    private static final String ACTION_TOGGLE_NAV_AUTO_HIDE =
++            "com.android.settings.ridi.ACTION_TOGGLE_NAV_AUTO_HIDE";
 +    private static final String EXTRA_CPU_PROFILE = "profile";
++
++    private static final String SETTING_NAV_ALWAYS_VISIBLE = "ridi_nav_bar_always_visible";
 +
 +    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
 +    private static final String SETTING_FRONTLIGHT_COLOR = "ridi_frontlight_color";
@@ -73567,6 +73933,7 @@ index 00000000..cb7b76eb
 +    private TextView mClockView;
 +    private TextView mDateView;
 +    private TextView mBatteryBtn;
++    private TextView mNavHideBtn;
 +
 +    // 2x5 Tile views
 +    private TileView mTileLight;
@@ -73602,6 +73969,7 @@ index 00000000..cb7b76eb
 +    private String mRamText = "--M";
 +    private int mBatteryPct = -1;
 +    private boolean mBatteryCharging;
++    private boolean mNavAutoHide;
 +
 +    // Screenshot connection lock/state
 +    private final Object mScreenshotLock = new Object();
@@ -73822,6 +74190,19 @@ index 00000000..cb7b76eb
 +            showBatteryDialog();
 +        });
 +        header.addView(mBatteryBtn, marginEndParams(p6));
++
++        mNavHideBtn = makeHeaderChip("하단바 고정", false);
++        mNavHideBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        mNavHideBtn.setOnClickListener(v -> {
++            mNavAutoHide = !mNavAutoHide;
++            sendSettingsQuickAction(ACTION_TOGGLE_NAV_AUTO_HIDE, null, -1);
++            refreshNavHideChip();
++            if (mPanelRoot != null) {
++                ReaderEinkRefresh.invalidate(mPanelRoot);
++            }
++            rescheduleAutoHide();
++        });
++        header.addView(mNavHideBtn, marginEndParams(p6));
 +
 +        final TextView settingsBtn = makeHeaderChip("설정", false);
 +        settingsBtn.setOnClickListener(v -> {
@@ -74100,6 +74481,7 @@ index 00000000..cb7b76eb
 +                SETTING_CPU_PROFILE,
 +                SETTING_EINK_GLOBAL_PROFILE,
 +                SETTING_REFRESH_WAVEFORM,
++                SETTING_NAV_ALWAYS_VISIBLE,
 +                Settings.System.ACCELEROMETER_ROTATION,
 +                Settings.System.USER_ROTATION
 +        };
@@ -74174,6 +74556,8 @@ index 00000000..cb7b76eb
 +                cr, Settings.System.ACCELEROMETER_ROTATION, 0, UserHandle.USER_CURRENT) != 0;
 +        mUserRotation = Settings.System.getIntForUser(
 +                cr, Settings.System.USER_ROTATION, Surface.ROTATION_0, UserHandle.USER_CURRENT);
++        mNavAutoHide = Settings.System.getIntForUser(
++                cr, SETTING_NAV_ALWAYS_VISIBLE, 1, UserHandle.USER_CURRENT) == 0;
 +    }
 +
 +    private void syncWifiState() {
@@ -74240,6 +74624,7 @@ index 00000000..cb7b76eb
 +        if (mBatteryBtn != null) {
 +            mBatteryBtn.setText(formatBatteryLabel());
 +        }
++        refreshNavHideChip();
 +        refreshTilesAndBrightnessUiInternal();
 +        rebuildNotifications();
 +        ReaderEinkRefresh.invalidate(mPanelRoot);
@@ -74297,6 +74682,24 @@ index 00000000..cb7b76eb
 +        }
 +        if (mBriColorBtn != null) {
 +            mBriColorBtn.setVisibility(mMaxColor > 0 ? View.VISIBLE : View.GONE);
++        }
++        refreshNavHideChip();
++    }
++
++    private void refreshNavHideChip() {
++        if (mNavHideBtn == null) {
++            return;
++        }
++        if (mNavAutoHide) {
++            mNavHideBtn.setText("하단바 숨김");
++            mNavHideBtn.setBackground(makeBoxDrawable(
++                    Color.BLACK, dp(6), Color.BLACK, stroke1dp()));
++            mNavHideBtn.setTextColor(Color.WHITE);
++        } else {
++            mNavHideBtn.setText("하단바 고정");
++            mNavHideBtn.setBackground(makeBoxDrawable(
++                    COLOR_SURFACE_FILL, dp(6), COLOR_SUBTLE_BORDER, stroke1dp()));
++            mNavHideBtn.setTextColor(COLOR_LABEL_TEXT);
 +        }
 +    }
 +
@@ -75906,7 +76309,7 @@ index b587a16..fb89307 100644
  
  EGL_ENTRY(EGLuint64NV, eglGetSystemTimeFrequencyNV, void)
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..66df510 100644
+index d574348..3f2248c 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -46,6 +46,7 @@
@@ -75960,7 +76363,7 @@ index d574348..66df510 100644
  
          <receiver android:name=".ridi.RidiFrontlightBootReceiver"
                  android:exported="true">
-@@ -169,6 +193,22 @@
+@@ -169,6 +193,23 @@
              </intent-filter>
          </receiver>
  
@@ -75977,6 +76380,7 @@ index d574348..66df510 100644
 +                <action android:name="com.android.settings.ridi.ACTION_OPEN_FRONTLIGHT" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_DELAY" />
 +                <action android:name="com.android.settings.ridi.ACTION_RESTART_APP" />
++                <action android:name="com.android.settings.ridi.ACTION_TOGGLE_NAV_AUTO_HIDE" />
 +            </intent-filter>
 +        </receiver>
 +
@@ -77877,7 +78281,7 @@ index 971b286..58bfd29 100644
              throw new IllegalArgumentException("Unknown method: " + method);
          }
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..46d66ea 100644
+index 6d48c45..96e4a7b 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -6,40 +6,158 @@
@@ -79496,7 +79900,7 @@ index 6d48c45..46d66ea 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1730,790 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1730,792 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -80141,7 +80545,8 @@ index 6d48c45..46d66ea 100644
 +            "프론트라이트 On / Off 토글",
 +            "화면 회전 토글 (세로 ↔ 가로)",
 +            "스크린샷 저장",
-+            "전원 메뉴"
++            "전원 메뉴",
++            "E-Ink Center 열기"
 +    };
 +
 +    private static final String[] PAGE_MODE_LABELS = {
@@ -80165,24 +80570,25 @@ index 6d48c45..46d66ea 100644
 +    }
 +
 +    private Item[] buttonSettingsItems() {
-+        final int quickDouble = getBtnInt("ridi_quick_key_double_action", 0, 9);
++        final int maxAction = BTN_ACTION_LABELS.length - 1;
++        final int quickDouble = getBtnInt("ridi_quick_key_double_action", 0, maxAction);
 +        return new Item[] {
 +                headerItem("우측 퀵 버튼 (F1)"),
 +                item(R.drawable.ridi_icon_page_buttons, "짧게 누름",
-+                        BTN_ACTION_LABELS[getBtnInt("ridi_quick_key_short_action", 1, 9)],
++                        BTN_ACTION_LABELS[getBtnInt("ridi_quick_key_short_action", 1, maxAction)],
 +                        () -> pickBtnAction("우측 퀵 버튼 짧게 누름",
 +                                "ridi_quick_key_short_action",
-+                                getBtnInt("ridi_quick_key_short_action", 1, 9))),
++                                getBtnInt("ridi_quick_key_short_action", 1, maxAction))),
 +                item(R.drawable.ridi_icon_page_buttons, "두 번 누름 (더블 클릭)",
 +                        BTN_ACTION_LABELS[quickDouble]
 +                                + (quickDouble == 0 ? " (짧게 누름 즉시 반응)" : ""),
 +                        () -> pickBtnAction("우측 퀵 버튼 두 번 누름",
 +                                "ridi_quick_key_double_action", quickDouble)),
 +                item(R.drawable.ridi_icon_page_buttons, "길게 누름",
-+                        BTN_ACTION_LABELS[getBtnInt("ridi_quick_key_long_action", 4, 9)],
++                        BTN_ACTION_LABELS[getBtnInt("ridi_quick_key_long_action", 4, maxAction)],
 +                        () -> pickBtnAction("우측 퀵 버튼 길게 누름",
 +                                "ridi_quick_key_long_action",
-+                                getBtnInt("ridi_quick_key_long_action", 4, 9))),
++                                getBtnInt("ridi_quick_key_long_action", 4, maxAction))),
 +                headerItem("페이지 넘김 물리 버튼"),
 +                item(R.drawable.ridi_icon_page_buttons, "버튼 동작 방식",
 +                        PAGE_MODE_LABELS[getPageMode()], this::pickPageMode),
@@ -80201,10 +80607,10 @@ index 6d48c45..46d66ea 100644
 +                        this::pickPageChordAction),
 +                headerItem("전원 버튼"),
 +                item(R.drawable.ridi_icon_shutdown, "전원 버튼 두 번 누름",
-+                        BTN_ACTION_LABELS[getBtnInt("ridi_power_double_action", 0, 9)],
++                        BTN_ACTION_LABELS[getBtnInt("ridi_power_double_action", 0, maxAction)],
 +                        () -> pickBtnAction("전원 버튼 두 번 누름",
 +                                "ridi_power_double_action",
-+                                getBtnInt("ridi_power_double_action", 0, 9)))
++                                getBtnInt("ridi_power_double_action", 0, maxAction)))
 +        };
 +    }
 +
@@ -80288,7 +80694,7 @@ index 6d48c45..46d66ea 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2521,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2523,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -80301,7 +80707,7 @@ index 6d48c45..46d66ea 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2549,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2551,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
@@ -82792,10 +83198,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..a8df655
+index 0000000..b70fcb4
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,380 @@
+@@ -0,0 +1,385 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -82845,6 +83251,8 @@ index 0000000..a8df655
 +            "com.android.settings.ridi.ACTION_SET_REFRESH_DELAY";
 +    public static final String ACTION_RESTART_APP =
 +            "com.android.settings.ridi.ACTION_RESTART_APP";
++    public static final String ACTION_TOGGLE_NAV_AUTO_HIDE =
++            "com.android.settings.ridi.ACTION_TOGGLE_NAV_AUTO_HIDE";
 +    public static final String EXTRA_REFRESH_DELAY = "delay";
 +    public static final String EXTRA_EINK_PKG = "pkg";
 +    public static final String EXTRA_EINK_PROFILE = "profile";
@@ -82970,6 +83378,9 @@ index 0000000..a8df655
 +            Settings.System.putInt(cr, SETTING_AUTO_REFRESH_DELAY, valid);
 +        } else if (ACTION_RESTART_APP.equals(action)) {
 +            handleRestartApp(context, intent.getStringExtra(EXTRA_EINK_PKG));
++        } else if (ACTION_TOGGLE_NAV_AUTO_HIDE.equals(action)) {
++            final boolean alwaysVisible = RidiBarSettings.isAlwaysVisible(cr);
++            RidiBarSettings.setAlwaysVisible(cr, !alwaysVisible);
 +        }
 +    }
 +
