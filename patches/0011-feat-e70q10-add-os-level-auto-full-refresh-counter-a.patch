@@ -65580,7 +65580,7 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..a64867f
+index 0000000..d9e4750
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 @@ -0,0 +1,3767 @@
@@ -65760,7 +65760,7 @@ index 0000000..a64867f
 +    private static final int TOP_BAR_DEFAULT_MASK = 0x7F;
 +    private static final String[] TOP_BAR_ITEM_LABELS = {
 +            "조명 (프론트라이트)",
-+            "새로고침 방식 (EPD)",
++            "E-Ink Center",
 +            "Wi-Fi",
 +            "CPU 성능 모드",
 +            "RAM 정리",
@@ -67514,7 +67514,7 @@ index 0000000..a64867f
 +        private void drawRefreshWaveformButton(Canvas canvas, Rect r) {
 +            float cx = r.exactCenterX();
 +            float cy = r.exactCenterY() - 3f * density;
-+            float hw = 14f * density;
++            float hw = 17f * density;
 +            float hh = 9f * density;
 +            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
 +            int idx = clamp(refreshWaveform, 0, 5);
@@ -67533,7 +67533,7 @@ index 0000000..a64867f
 +                metaPaint.setColor(Color.BLACK);
 +            }
 +            Paint.FontMetrics fm = metaPaint.getFontMetrics();
-+            canvas.drawText("EPD", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
++            canvas.drawText("E-Ink", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
 +
 +            metaPaint.setColor(Color.BLACK);
 +            canvas.drawText(REFRESH_WAVEFORM_SHORT[idx], cx, r.bottom - 5f * density, metaPaint);
@@ -70931,7 +70931,7 @@ index 1208be93..2c7b6c33 100644
          }
          return style;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
-index 2496889f..26302516 100644
+index 2496889f..c8f2efdf 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 @@ -47,7 +47,6 @@ import android.os.Handler;
@@ -70967,16 +70967,7 @@ index 2496889f..26302516 100644
      private static final boolean DEBUG = false;
      private static final String EXTRA_DISABLE_STATE = "disabled_state";
  
-@@ -414,6 +413,8 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
-                 .setOnClickListener(this::onRidiFrontlightClick);
-         mNavigationBarView.getRidiRefreshButton()
-                 .setOnClickListener(this::onRidiRefreshClick);
-+        mNavigationBarView.getRidiRefreshButton()
-+                .setOnLongClickListener(this::onRidiRefreshLongClick);
-     }
- 
-     /**
-@@ -440,21 +441,35 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+@@ -440,19 +439,20 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
          }
      }
  
@@ -70986,25 +70977,14 @@ index 2496889f..26302516 100644
 -     * A serial is used rather than a boolean so gralloc consumes each request
 -     * exactly once and a failed clear cannot loop.
 -     */
-+    /** Opens the unified E-Ink Center overlay from the navigation bar. */
++    /** Requests one full-screen cleanup from SurfaceFlinger directly on tap. */
      private void onRidiRefreshClick(View v) {
 -        final int serial = SystemProperties.getInt(RIDI_FULL_REFRESH_PROPERTY, 0) + 1;
 -        SystemProperties.set(RIDI_FULL_REFRESH_PROPERTY,
 -                Integer.toString(serial == 0 ? 1 : serial));
 -        if (mNavigationBarView != null) {
 -            mNavigationBarView.invalidate();
-+        final Intent intent = new Intent(
-+                com.android.systemui.ridi.ReaderTopQuickBarController.ACTION_SHOW_EINK_CENTER);
-+        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
-+        try {
-+            getContext().sendBroadcastAsUser(intent, UserHandle.CURRENT);
-+        } catch (RuntimeException e) {
-+            Log.w(TAG, "Could not open E-Ink Center", e);
-         }
-     }
- 
-+    /** Requests one full-screen cleanup from SurfaceFlinger directly on long press. */
-+    private boolean onRidiRefreshLongClick(View v) {
+-        }
 +        BackgroundThread.getHandler().post(() -> {
 +            try {
 +                final int serial = android.os.SystemProperties.getInt("sys.ridi.epd.full_refresh_seq", 0) + 1;
@@ -71017,12 +70997,9 @@ index 2496889f..26302516 100644
 +                Log.w(TAG, "Could not request E Ink refresh", e);
 +            }
 +        });
-+        return true;
-+    }
-+
+     }
+ 
      private boolean onHomeTouch(View v, MotionEvent event) {
-         if (mHomeBlockedThisTouch && event.getActionMasked() != MotionEvent.ACTION_DOWN) {
-             return true;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
 index 48e0fefb..ca4408ba 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/StatusBar.java
@@ -72116,10 +72093,10 @@ index 16aec8b8..347158e2 100644
          // that neither invalidate Views nor use the RIDI waveform API.
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
 new file mode 100644
-index 00000000..2eeff7cd
+index 00000000..b16eadfd
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
-@@ -0,0 +1,736 @@
+@@ -0,0 +1,794 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72154,6 +72131,8 @@ index 00000000..2eeff7cd
 +
 +import com.android.systemui.statusbar.phone.SystemUIDialog;
 +
++import java.util.Locale;
++
 +/**
 + * Floating Onyx-style E-Ink Center overlay anchored at the bottom of the screen.
 + * Keeps zero views in memory while dismissed and applies live per-app / global profiles.
@@ -72168,10 +72147,14 @@ index 00000000..2eeff7cd
 +            "com.android.settings.ridi.ACTION_RESTART_APP";
 +    private static final String ACTION_FULL_REFRESH =
 +            "com.android.settings.ridi.ACTION_FULL_REFRESH";
++    private static final String ACTION_SET_REFRESH_DELAY =
++            "com.android.settings.ridi.ACTION_SET_REFRESH_DELAY";
++    private static final String EXTRA_REFRESH_DELAY = "delay";
 +
 +    private static final String SETTING_GLOBAL_PROFILE = "ridi_eink_global_profile";
 +    private static final String SETTING_APP_PROFILES = "ridi_eink_app_profiles";
 +    private static final String SETTING_AUTO_REFRESH = "ridi_auto_full_refresh_count";
++    private static final String SETTING_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
 +    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
 +
 +    private static final String[] MODE_LABELS = {
@@ -72187,6 +72170,7 @@ index 00000000..2eeff7cd
 +    };
 +    private static final String[] DITHER_LABELS = {"자동", "16계조", "2계조", "흑백"};
 +    private static final int[] AUTO_REFRESH_STEPS = {0, 3, 5, 10, 15, 20};
++    private static final int[] REFRESH_DELAY_STEPS = {600, 800, 1000, 1200};
 +    private static final int[] ANIM_FILTER_STEPS = {0, 100, 200, 350, 500};
 +    private static final int[] TEXT_BOLD_STEPS = {-1, 0, 1, 2, 3};
 +    private static final String[] TEXT_BOLD_LABELS = {"기본", "0", "1", "2", "3"};
@@ -72202,6 +72186,7 @@ index 00000000..2eeff7cd
 +    private boolean mEditingApp;
 +    private final int[] mProfile = new int[8];
 +    private int mInitialDpi;
++    private int mRefreshDelay = 800;
 +
 +    private TextView mScopeAppBtn;
 +    private TextView mScopeGlobalBtn;
@@ -72211,6 +72196,7 @@ index 00000000..2eeff7cd
 +    private final TextView[] mLightBtns = new TextView[6];
 +    private final TextView[] mDitherBtns = new TextView[4];
 +    private TextView mAutoRefreshVal;
++    private TextView mRefreshDelayVal;
 +    private TextView mAnimFilterVal;
 +    private TextView mTextBoldVal;
 +    private TextView mDpiVal;
@@ -72237,6 +72223,9 @@ index 00000000..2eeff7cd
 +        mEditingApp = mAppScopeEligible;
 +        loadWorkingProfile();
 +        mInitialDpi = mProfile[7];
++        mRefreshDelay = Settings.System.getIntForUser(
++                mContext.getContentResolver(), SETTING_AUTO_REFRESH_DELAY, 800,
++                UserHandle.USER_CURRENT);
 +
 +        final Dialog dialog = new Dialog(
 +                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog);
@@ -72414,7 +72403,7 @@ index 00000000..2eeff7cd
 +        }
 +        root.addView(ditherRow);
 +
-+        // Compact 2-col Stepper Row 1: Auto Refresh + Anim Filter
++        // Compact 2-col Stepper Row 1: Auto Refresh + Refresh Delay
 +        final LinearLayout row1 = new LinearLayout(mContext);
 +        row1.setOrientation(LinearLayout.HORIZONTAL);
 +        row1.setPadding(0, 0, 0, dp(6));
@@ -72424,30 +72413,67 @@ index 00000000..2eeff7cd
 +                () -> stepAutoRefresh(-1), () -> stepAutoRefresh(1), null),
 +                weightedParams(dp(6)));
 +
-+        mAnimFilterVal = new TextView(mContext);
-+        row1.addView(makeStepperCard("애니메이션 필터", mAnimFilterVal,
-+                () -> stepAnimFilter(-1), () -> stepAnimFilter(1), null),
++        mRefreshDelayVal = new TextView(mContext);
++        row1.addView(makeStepperCard("새로고침 타이밍 (공통)", mRefreshDelayVal,
++                () -> stepRefreshDelay(-1), () -> stepRefreshDelay(1), null),
 +                weightedParams(0));
 +        root.addView(row1);
 +
-+        // Compact 2-col Stepper Row 2: Text Boldness + App DPI
++        // Compact 2-col Stepper Row 2: Anim Filter + Text Boldness
 +        final LinearLayout row2 = new LinearLayout(mContext);
 +        row2.setOrientation(LinearLayout.HORIZONTAL);
-+        row2.setPadding(0, 0, 0, p8);
++        row2.setPadding(0, 0, 0, dp(6));
++
++        mAnimFilterVal = new TextView(mContext);
++        row2.addView(makeStepperCard("애니메이션 필터", mAnimFilterVal,
++                () -> stepAnimFilter(-1), () -> stepAnimFilter(1), null),
++                weightedParams(dp(6)));
 +
 +        mTextBoldVal = new TextView(mContext);
 +        row2.addView(makeStepperCard("글자 진하기", mTextBoldVal,
 +                () -> stepTextBold(-1), () -> stepTextBold(1), null),
-+                weightedParams(dp(6)));
++                weightedParams(0));
++        root.addView(row2);
++
++        // Compact inline App DPI row
++        final LinearLayout dpiCard = new LinearLayout(mContext);
++        dpiCard.setOrientation(LinearLayout.HORIZONTAL);
++        dpiCard.setGravity(Gravity.CENTER_VERTICAL);
++        dpiCard.setPadding(dp(8), dp(5), dp(6), dp(5));
++        dpiCard.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++
++        final TextView dpiLabel = new TextView(mContext);
++        dpiLabel.setText("앱 DPI");
++        dpiLabel.setTextColor(Color.BLACK);
++        dpiLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        dpiLabel.setTypeface(Typeface.DEFAULT_BOLD);
++        dpiCard.addView(dpiLabel, marginEndParams(dp(8)));
++
++        mDpiMinusBtn = makeMiniStepButton("-");
++        mDpiMinusBtn.setOnClickListener(v -> stepDpi(-1));
++        dpiCard.addView(mDpiMinusBtn);
 +
 +        mDpiVal = new TextView(mContext);
-+        final TextView[] dpiOutBtns = new TextView[2];
-+        row2.addView(makeStepperCard("앱 DPI (재시작 필요)", mDpiVal,
-+                () -> stepDpi(-1), () -> stepDpi(1), dpiOutBtns),
-+                weightedParams(0));
-+        mDpiMinusBtn = dpiOutBtns[0];
-+        mDpiPlusBtn = dpiOutBtns[1];
-+        root.addView(row2);
++        mDpiVal.setGravity(Gravity.CENTER);
++        mDpiVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        mDpiVal.setTypeface(Typeface.DEFAULT_BOLD);
++        dpiCard.addView(mDpiVal, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        mDpiPlusBtn = makeMiniStepButton("+");
++        mDpiPlusBtn.setOnClickListener(v -> stepDpi(1));
++        dpiCard.addView(mDpiPlusBtn, marginEndParams(dp(8)));
++
++        mRestartBtn = makeSegmentButton("재시작");
++        mRestartBtn.setMinHeight(dp(28));
++        mRestartBtn.setPadding(dp(10), dp(3), dp(10), dp(3));
++        mRestartBtn.setOnClickListener(v -> restartCurrentApp());
++        dpiCard.addView(mRestartBtn);
++
++        final LinearLayout.LayoutParams dpiCardLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        dpiCardLp.bottomMargin = p8;
++        root.addView(dpiCard, dpiCardLp);
 +
 +        // Footer bar
 +        final LinearLayout footer = new LinearLayout(mContext);
@@ -72456,10 +72482,6 @@ index 00000000..2eeff7cd
 +        final TextView fullRefreshBtn = makeSegmentButton("지금 전체 새로고침");
 +        fullRefreshBtn.setOnClickListener(v -> sendFullRefresh());
 +        footer.addView(fullRefreshBtn, weightedParams(dp(6)));
-+
-+        mRestartBtn = makeSegmentButton("앱 재시작 (DPI)");
-+        mRestartBtn.setOnClickListener(v -> restartCurrentApp());
-+        footer.addView(mRestartBtn, weightedParams(dp(6)));
 +
 +        final TextView doneBtn = makeSegmentButton("완료");
 +        doneBtn.setBackground(makeBoxDrawable(Color.BLACK, dp(3), Color.BLACK, 1));
@@ -72547,6 +72569,18 @@ index 00000000..2eeff7cd
 +        final int next = Math.max(0, Math.min(AUTO_REFRESH_STEPS.length - 1, idx + delta));
 +        mProfile[4] = AUTO_REFRESH_STEPS[next];
 +        saveAndApply(false);
++    }
++
++    private void stepRefreshDelay(int delta) {
++        final int idx = findNearestStepIndex(REFRESH_DELAY_STEPS, mRefreshDelay);
++        final int next = Math.max(0, Math.min(REFRESH_DELAY_STEPS.length - 1, idx + delta));
++        mRefreshDelay = REFRESH_DELAY_STEPS[next];
++        final Intent intent = new Intent(ACTION_SET_REFRESH_DELAY);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        intent.putExtra(EXTRA_REFRESH_DELAY, mRefreshDelay);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++        refreshUi();
 +    }
 +
 +    private void stepAnimFilter(int delta) {
@@ -72645,6 +72679,7 @@ index 00000000..2eeff7cd
 +        }
 +
 +        mAutoRefreshVal.setText(mProfile[4] <= 0 ? "끔" : (mProfile[4] + "회"));
++        mRefreshDelayVal.setText(String.format(Locale.US, "%.1f초", mRefreshDelay / 1000f));
 +        mAnimFilterVal.setText(mProfile[5] <= 0 ? "끔" : (mProfile[5] + "ms"));
 +
 +        final int tbIdx = findNearestStepIndex(TEXT_BOLD_STEPS, mProfile[6]);
@@ -72858,7 +72893,7 @@ index 00000000..2eeff7cd
 +}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..9d2d8b92
+index 00000000..e7a21733
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 @@ -0,0 +1,1240 @@
@@ -73852,7 +73887,7 @@ index 00000000..9d2d8b92
 +        private void drawRefreshWaveformButton(Canvas canvas, Rect r) {
 +            final float cx = r.exactCenterX();
 +            final float cy = r.exactCenterY() - 5f * density;
-+            final float hw = 15f * density;
++            final float hw = 17.5f * density;
 +            final float hh = 9f * density;
 +            ovalRect.set(cx - hw, cy - hh, cx + hw, cy + hh);
 +            final boolean highlight = (activeEinkMode != 0 || einkFilterActive);
@@ -73870,7 +73905,7 @@ index 00000000..9d2d8b92
 +                metaPaint.setColor(Color.BLACK);
 +            }
 +            final Paint.FontMetrics fm = metaPaint.getFontMetrics();
-+            canvas.drawText("EPD", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
++            canvas.drawText("E-Ink", cx, cy - (fm.ascent + fm.descent) / 2f, metaPaint);
 +
 +            metaPaint.setColor(Color.BLACK);
 +            canvas.drawText(ACTIVE_MODE_SHORT[activeEinkMode], cx, r.bottom - 5f * density, metaPaint);
@@ -74452,7 +74487,7 @@ index b587a16..fb89307 100644
  
  EGL_ENTRY(EGLuint64NV, eglGetSystemTimeFrequencyNV, void)
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..d195124 100644
+index d574348..a2f3bee 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -46,6 +46,7 @@
@@ -74506,7 +74541,7 @@ index d574348..d195124 100644
  
          <receiver android:name=".ridi.RidiFrontlightBootReceiver"
                  android:exported="true">
-@@ -169,6 +193,20 @@
+@@ -169,6 +193,21 @@
              </intent-filter>
          </receiver>
  
@@ -74520,6 +74555,7 @@ index d574348..d195124 100644
 +                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_EINK_PROFILE" />
 +                <action android:name="com.android.settings.ridi.ACTION_OPEN_EINK_CENTER" />
++                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_DELAY" />
 +                <action android:name="com.android.settings.ridi.ACTION_RESTART_APP" />
 +            </intent-filter>
 +        </receiver>
@@ -76375,7 +76411,7 @@ index 91809a1..3c791fd 100644
              rowView.setOnClickListener(row.action == null ? null : v -> row.action.run());
              // setOnClickListener(null) also sets clickable; apply the row policy last.
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..845058f 100644
+index 6d48c45..24a6f3d 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 @@ -6,40 +6,146 @@
@@ -76838,8 +76874,8 @@ index 6d48c45..845058f 100644
 +                                isHighTextContrastEnabled(), this::toggleHighTextContrast),
 +                        item(R.drawable.ridi_icon_contrast, "고대비 텍스트 굵기",
 +                                highContrastBoldnessSummary(), this::pickHighContrastBoldness),
-+                        headerItem("E-Ink 새로고침 · 시스템 바"),
-+                        item(R.drawable.ridi_icon_refresh, "E-Ink 새로고침 설정",
++                        headerItem("E-Ink · 시스템 바"),
++                        item(R.drawable.ridi_icon_refresh, "E-Ink 설정",
 +                                refreshGroupSummary(),
 +                                () -> showRefreshSettings(true)),
 +                        item(R.drawable.ridi_icon_navigation, "내비게이션 바 설정",
@@ -77947,7 +77983,7 @@ index 6d48c45..845058f 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1705,776 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1705,772 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -78354,7 +78390,7 @@ index 6d48c45..845058f 100644
 +        mCurrentTab = TAB_DISPLAY;
 +        mMainHeader.setVisibility(View.GONE);
 +        mTabsContainer.setVisibility(View.GONE);
-+        mSubBack.setText("E-Ink 새로고침 설정");
++        mSubBack.setText("E-Ink 설정");
 +        mSubBack.setVisibility(View.VISIBLE);
 +        mSubDivider.setVisibility(View.VISIBLE);
 +        mAdapter.replace(refreshSettingsItems());
@@ -78366,16 +78402,11 @@ index 6d48c45..845058f 100644
 +
 +    private Item[] refreshSettingsItems() {
 +        return new Item[] {
-+                headerItem("E-Ink Center"),
++                headerItem("E-Ink 설정"),
 +                item(R.drawable.ridi_icon_waveform, "E-Ink Center 열기",
 +                        einkCenterSummary(), this::openEinkCenter),
 +                item(R.drawable.ridi_icon_applications, "앱별 E-Ink 프로필 관리",
 +                        einkAppProfilesSummary(), this::showEinkAppProfilesDialog),
-+                headerItem("E-Ink 새로고침 옵션"),
-+                item(R.drawable.ridi_icon_waveform, "새로고침 방식",
-+                        refreshWaveformSummary(), this::pickRefreshWaveform),
-+                item(R.drawable.ridi_icon_refresh, "자동 전체 새로고침",
-+                        autoRefreshSummary(), this::pickAutoRefresh),
 +                item(R.drawable.ridi_icon_timer, "새로고침 타이밍",
 +                        autoRefreshDelaySummary(), this::pickAutoRefreshDelay)
 +        };
@@ -78385,6 +78416,7 @@ index 6d48c45..845058f 100644
 +        final int[] g = RidiQuickActionReceiver.loadGlobalProfile(getContentResolver());
 +        final StringBuilder sb = new StringBuilder(
 +                RidiQuickActionReceiver.EINK_MODE_SHORT[clampIndex(g[0], 5)]);
++        sb.append(g[4] <= 0 ? " · 자동 새로고침 끔" : (" · " + g[4] + "회마다"));
 +        if (g[1] > 0) sb.append(" · 어두운색 +").append(g[1]);
 +        if (g[2] > 0) sb.append(" · 표백 +").append(g[2]);
 +        if (g[5] > 0) sb.append(" · 필터 ").append(g[5]).append("ms");
@@ -78725,7 +78757,7 @@ index 6d48c45..845058f 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2482,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2478,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -78738,7 +78770,7 @@ index 6d48c45..845058f 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2510,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2506,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
@@ -81229,10 +81261,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..c2854fb
+index 0000000..9eb8a18
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,361 @@
+@@ -0,0 +1,370 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -81276,8 +81308,11 @@ index 0000000..c2854fb
 +            "com.android.settings.ridi.ACTION_SET_EINK_PROFILE";
 +    public static final String ACTION_OPEN_EINK_CENTER =
 +            "com.android.settings.ridi.ACTION_OPEN_EINK_CENTER";
++    public static final String ACTION_SET_REFRESH_DELAY =
++            "com.android.settings.ridi.ACTION_SET_REFRESH_DELAY";
 +    public static final String ACTION_RESTART_APP =
 +            "com.android.settings.ridi.ACTION_RESTART_APP";
++    public static final String EXTRA_REFRESH_DELAY = "delay";
 +    public static final String EXTRA_EINK_PKG = "pkg";
 +    public static final String EXTRA_EINK_PROFILE = "profile";
 +    public static final String EXTRA_EINK_RESET = "reset";
@@ -81298,6 +81333,7 @@ index 0000000..c2854fb
 +    static final String SETTING_EINK_GLOBAL_PROFILE = "ridi_eink_global_profile";
 +    static final String SETTING_EINK_APP_PROFILES = "ridi_eink_app_profiles";
 +    static final String SETTING_AUTO_REFRESH_COUNT = "ridi_auto_full_refresh_count";
++    static final String SETTING_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
 +    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
 +    private static final String PROP_ACTIVE_MODE = "sys.ridi.epd.active_mode";
 +    private static final String PROP_DARK_ENHANCE = "sys.ridi.epd.dark_enhance";
@@ -81389,6 +81425,11 @@ index 0000000..c2854fb
 +            final Intent show = new Intent("com.android.systemui.ridi.ACTION_SHOW_EINK_CENTER");
 +            show.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
 +            context.sendBroadcast(show);
++        } else if (ACTION_SET_REFRESH_DELAY.equals(action)) {
++            final int requested = intent.getIntExtra(EXTRA_REFRESH_DELAY, 800);
++            final int valid = (requested == 600 || requested == 800
++                    || requested == 1000 || requested == 1200) ? requested : 800;
++            Settings.System.putInt(cr, SETTING_AUTO_REFRESH_DELAY, valid);
 +        } else if (ACTION_RESTART_APP.equals(action)) {
 +            handleRestartApp(context, intent.getStringExtra(EXTRA_EINK_PKG));
 +        }
