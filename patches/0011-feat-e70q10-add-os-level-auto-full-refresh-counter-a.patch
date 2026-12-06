@@ -70916,7 +70916,7 @@ index 1208be93..2c7b6c33 100644
          }
          return style;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
-index 2496889f..416c1ab5 100644
+index 2496889f..26302516 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 @@ -47,7 +47,6 @@ import android.os.Handler;
@@ -70961,7 +70961,7 @@ index 2496889f..416c1ab5 100644
      }
  
      /**
-@@ -440,21 +441,38 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+@@ -440,21 +441,35 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
          }
      }
  
@@ -70971,23 +70971,20 @@ index 2496889f..416c1ab5 100644
 -     * A serial is used rather than a boolean so gralloc consumes each request
 -     * exactly once and a failed clear cannot loop.
 -     */
-+    /** Opens the refresh settings popup from the navigation bar. */
++    /** Opens the unified E-Ink Center overlay from the navigation bar. */
      private void onRidiRefreshClick(View v) {
 -        final int serial = SystemProperties.getInt(RIDI_FULL_REFRESH_PROPERTY, 0) + 1;
 -        SystemProperties.set(RIDI_FULL_REFRESH_PROPERTY,
 -                Integer.toString(serial == 0 ? 1 : serial));
 -        if (mNavigationBarView != null) {
 -            mNavigationBarView.invalidate();
-+        final Intent intent = new Intent();
-+        intent.setComponent(new ComponentName("com.android.settings",
-+                "com.android.settings.ridi.RidiRefreshDialogActivity"));
-+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
-+                | Intent.FLAG_ACTIVITY_NO_ANIMATION
-+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
++        final Intent intent = new Intent(
++                com.android.systemui.ridi.ReaderTopQuickBarController.ACTION_SHOW_EINK_CENTER);
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
 +        try {
-+            getContext().startActivityAsUser(intent, UserHandle.CURRENT);
++            getContext().sendBroadcastAsUser(intent, UserHandle.CURRENT);
 +        } catch (RuntimeException e) {
-+            Log.w(TAG, "Could not open the refresh popup", e);
++            Log.w(TAG, "Could not open E-Ink Center", e);
          }
      }
  
@@ -72104,10 +72101,10 @@ index 16aec8b8..347158e2 100644
          // that neither invalidate Views nor use the RIDI waveform API.
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
 new file mode 100644
-index 00000000..a91608ad
+index 00000000..cbbd88b9
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
-@@ -0,0 +1,714 @@
+@@ -0,0 +1,769 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72156,14 +72153,21 @@ index 00000000..a91608ad
 +            "com.android.settings.ridi.ACTION_RESTART_APP";
 +    private static final String ACTION_FULL_REFRESH =
 +            "com.android.settings.ridi.ACTION_FULL_REFRESH";
++    private static final String ACTION_SET_REFRESH_WAVEFORM =
++            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
++    private static final String EXTRA_REFRESH_WAVEFORM = "waveform";
 +
 +    private static final String SETTING_GLOBAL_PROFILE = "ridi_eink_global_profile";
 +    private static final String SETTING_APP_PROFILES = "ridi_eink_app_profiles";
 +    private static final String SETTING_AUTO_REFRESH = "ridi_auto_full_refresh_count";
++    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
 +    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
++    private static final String PROP_REFRESH_WAVEFORM = "sys.ridi.epd.refresh_waveform";
 +
 +    private static final String[] MODE_LABELS = {"일반", "Regal", "DU", "A2"};
 +    private static final String[] DITHER_LABELS = {"자동", "16계조", "2계조", "흑백"};
++    private static final int[] CLEANUP_WAVEFORM_VALUES = {2, 4, 5, 3};
++    private static final String[] CLEANUP_WAVEFORM_LABELS = {"GC16", "Regal", "Regal+", "GL16"};
 +    private static final int[] AUTO_REFRESH_STEPS = {0, 3, 5, 10, 15, 20};
 +    private static final int[] ANIM_FILTER_STEPS = {0, 100, 200, 350, 500};
 +    private static final int[] TEXT_BOLD_STEPS = {-1, 0, 1, 2, 3};
@@ -72180,6 +72184,7 @@ index 00000000..a91608ad
 +    private boolean mEditingApp;
 +    private final int[] mProfile = new int[8];
 +    private int mInitialDpi;
++    private int mCleanupWaveform = 2;
 +
 +    private TextView mScopeAppBtn;
 +    private TextView mScopeGlobalBtn;
@@ -72187,6 +72192,7 @@ index 00000000..a91608ad
 +    private final TextView[] mDarkBtns = new TextView[6];
 +    private final TextView[] mLightBtns = new TextView[6];
 +    private final TextView[] mDitherBtns = new TextView[4];
++    private final TextView[] mCleanupWaveBtns = new TextView[4];
 +    private TextView mAutoRefreshVal;
 +    private TextView mAnimFilterVal;
 +    private TextView mTextBoldVal;
@@ -72214,6 +72220,7 @@ index 00000000..a91608ad
 +        mEditingApp = mAppScopeEligible;
 +        loadWorkingProfile();
 +        mInitialDpi = mProfile[7];
++        mCleanupWaveform = loadCleanupWaveform();
 +
 +        final Dialog dialog = new Dialog(
 +                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog);
@@ -72418,6 +72425,23 @@ index 00000000..a91608ad
 +        mDpiPlusBtn = dpiOutBtns[1];
 +        root.addView(row2);
 +
++        // Global full-refresh cleanup waveform row
++        root.addView(makeSectionLabel("전체 새로고침 파형 (잔상 제거 · 공통)"));
++        final LinearLayout cleanupRow = new LinearLayout(mContext);
++        cleanupRow.setOrientation(LinearLayout.HORIZONTAL);
++        cleanupRow.setPadding(0, dp(4), 0, p8);
++        for (int i = 0; i < 4; i++) {
++            final int waveVal = CLEANUP_WAVEFORM_VALUES[i];
++            final TextView btn = makeSegmentButton(CLEANUP_WAVEFORM_LABELS[i]);
++            btn.setOnClickListener(v -> {
++                mCleanupWaveform = waveVal;
++                saveCleanupWaveform(waveVal);
++            });
++            mCleanupWaveBtns[i] = btn;
++            cleanupRow.addView(btn, weightedParams(i < 3 ? dp(4) : 0));
++        }
++        root.addView(cleanupRow);
++
 +        // Footer bar
 +        final LinearLayout footer = new LinearLayout(mContext);
 +        footer.setOrientation(LinearLayout.HORIZONTAL);
@@ -72582,6 +72606,32 @@ index 00000000..a91608ad
 +        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
 +    }
 +
++    private void saveCleanupWaveform(int waveform) {
++        final Intent intent = new Intent(ACTION_SET_REFRESH_WAVEFORM);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        intent.putExtra(EXTRA_REFRESH_WAVEFORM, waveform);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++        refreshUi();
++    }
++
++    private int loadCleanupWaveform() {
++        int wf = Settings.System.getIntForUser(
++                mContext.getContentResolver(), SETTING_REFRESH_WAVEFORM, -1,
++                UserHandle.USER_CURRENT);
++        if (!isValidCleanupWaveform(wf)) {
++            wf = SystemProperties.getInt(PROP_REFRESH_WAVEFORM, 2);
++        }
++        return isValidCleanupWaveform(wf) ? wf : 2;
++    }
++
++    private static boolean isValidCleanupWaveform(int wf) {
++        for (int v : CLEANUP_WAVEFORM_VALUES) {
++            if (v == wf) return true;
++        }
++        return false;
++    }
++
 +    private void restartCurrentApp() {
 +        if (!mAppScopeEligible) {
 +            return;
@@ -72608,6 +72658,8 @@ index 00000000..a91608ad
 +        }
 +        for (int i = 0; i < 4; i++) {
 +            styleSegment(mDitherBtns[i], mProfile[3] == i, true);
++            styleSegment(mCleanupWaveBtns[i],
++                    mCleanupWaveform == CLEANUP_WAVEFORM_VALUES[i], true);
 +        }
 +
 +        mAutoRefreshVal.setText(mProfile[4] <= 0 ? "끔" : (mProfile[4] + "회"));
