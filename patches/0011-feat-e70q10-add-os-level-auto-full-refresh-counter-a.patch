@@ -65580,10 +65580,10 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..d9e4750
+index 0000000..c962996
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
-@@ -0,0 +1,3767 @@
+@@ -0,0 +1,3769 @@
 +package com.ridi.litelauncher;
 +
 +import android.Manifest;
@@ -68025,7 +68025,9 @@ index 0000000..d9e4750
 +                if (target == TARGET_FRONTLIGHT) {
 +                    openFrontlightSettings();
 +                } else if (target == TARGET_WAVEFORM) {
-+                    pickRefreshWaveformDialog();
++                    sendQuickAction(ACTION_FULL_REFRESH);
++                    Toast.makeText(LiteHomeActivity.this, "전체 새로고침",
++                            Toast.LENGTH_SHORT).show();
 +                } else if (target == TARGET_WIFI) {
 +                    openDeviceWifiSettings();
 +                } else if (target == TARGET_CPU) {
@@ -72093,10 +72095,10 @@ index 16aec8b8..347158e2 100644
          // that neither invalidate Views nor use the RIDI waveform API.
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
 new file mode 100644
-index 00000000..b16eadfd
+index 00000000..2416f447
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
-@@ -0,0 +1,794 @@
+@@ -0,0 +1,898 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72135,7 +72137,8 @@ index 00000000..b16eadfd
 +
 +/**
 + * Floating Onyx-style E-Ink Center overlay anchored at the bottom of the screen.
-+ * Keeps zero views in memory while dismissed and applies live per-app / global profiles.
++ * Keeps zero views in memory while dismissed and supports 1-tap presets, live
++ * HW LUT contrast preview, per-app profiles, and a collapsible advanced drawer.
 + */
 +public final class ReaderEinkCenterDialog {
 +    private static final String SETTINGS_PACKAGE = "com.android.settings";
@@ -72157,6 +72160,14 @@ index 00000000..b16eadfd
 +    private static final String SETTING_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
 +    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
 +
++    private static final String[] PRESET_LABELS = {"독서", "만화", "웹·스크롤", "원본"};
++    private static final int[][] PRESET_VALUES = {
++            {1, 1, 1, 0, 5, 0},     // 독서: Regal, dark 1, light 1, auto dither, 5 turns, 0ms
++            {2, 1, 0, 1, 10, 0},    // 만화: Regal+, dark 1, light 0, Y4 16-level, 10 turns, 0ms
++            {5, 0, 1, 0, 15, 100},  // 웹·스크롤: A2, dark 0, light 1, auto mono, 15 turns, 100ms
++            {0, 0, 0, 0, 5, 0}      // 원본: GC16, default
++    };
++
 +    private static final String[] MODE_LABELS = {
 +            "일반(GC16)", "Regal", "Regal+", "GL16", "DU(빠름)", "A2(초고속)"
 +    };
@@ -72176,6 +72187,9 @@ index 00000000..b16eadfd
 +    private static final String[] TEXT_BOLD_LABELS = {"기본", "0", "1", "2", "3"};
 +    private static final int[] DPI_STEPS = {0, 200, 240, 280, 300, 320, 360};
 +
++    private static final int SUBTLE_BORDER = 0xFFBBBBBB;
++    private static final int SUBTLE_FILL = 0xFFF4F4F4;
++
 +    private final Context mContext;
 +    private Dialog mDialog;
 +    private Runnable mOnDismissCallback;
@@ -72184,16 +72198,20 @@ index 00000000..b16eadfd
 +    private String mFgLabel = "";
 +    private boolean mAppScopeEligible;
 +    private boolean mEditingApp;
++    private boolean mAdvancedExpanded;
 +    private final int[] mProfile = new int[8];
 +    private int mInitialDpi;
 +    private int mRefreshDelay = 800;
 +
 +    private TextView mScopeAppBtn;
 +    private TextView mScopeGlobalBtn;
++    private final TextView[] mPresetBtns = new TextView[4];
 +    private final TextView[] mModeBtns = new TextView[6];
 +    private TextView mModeDescView;
 +    private final TextView[] mDarkBtns = new TextView[6];
 +    private final TextView[] mLightBtns = new TextView[6];
++    private TextView mAdvancedToggleBtn;
++    private LinearLayout mAdvancedContainer;
 +    private final TextView[] mDitherBtns = new TextView[4];
 +    private TextView mAutoRefreshVal;
 +    private TextView mRefreshDelayVal;
@@ -72219,8 +72237,9 @@ index 00000000..b16eadfd
 +
 +        mFgPkg = SystemProperties.get(PROP_FG_PKG, "").trim();
 +        mAppScopeEligible = isPerAppEligible(mFgPkg);
-+        mFgLabel = mAppScopeEligible ? resolveAppLabel(mFgPkg) : "시스템/홈";
++        mFgLabel = mAppScopeEligible ? resolveAppLabel(mFgPkg) : "";
 +        mEditingApp = mAppScopeEligible;
++        mAdvancedExpanded = false;
 +        loadWorkingProfile();
 +        mInitialDpi = mProfile[7];
 +        mRefreshDelay = Settings.System.getIntForUser(
@@ -72281,6 +72300,7 @@ index 00000000..b16eadfd
 +    }
 +
 +    private View buildContentView() {
++        final int p6 = dp(6);
 +        final int p8 = dp(8);
 +        final int p12 = dp(12);
 +
@@ -72300,7 +72320,7 @@ index 00000000..b16eadfd
 +        final LinearLayout header = new LinearLayout(mContext);
 +        header.setOrientation(LinearLayout.HORIZONTAL);
 +        header.setGravity(Gravity.CENTER_VERTICAL);
-+        header.setPadding(0, p8, 0, p8);
++        header.setPadding(0, p8, 0, p6);
 +
 +        final TextView title = new TextView(mContext);
 +        title.setText("E-Ink Center");
@@ -72312,42 +72332,72 @@ index 00000000..b16eadfd
 +
 +        final TextView resetBtn = makeActionChip("초기화");
 +        resetBtn.setOnClickListener(v -> resetCurrentScope());
-+        header.addView(resetBtn, marginEndParams(dp(6)));
++        header.addView(resetBtn, marginEndParams(p6));
 +
 +        final TextView closeBtn = makeActionChip("닫기");
 +        closeBtn.setOnClickListener(v -> dismiss());
 +        header.addView(closeBtn);
 +        root.addView(header);
 +
-+        // Scope toggle row
-+        final LinearLayout scopeRow = new LinearLayout(mContext);
-+        scopeRow.setOrientation(LinearLayout.HORIZONTAL);
-+        scopeRow.setPadding(0, 0, 0, p8);
++        // Scope row: toggle when app-eligible, clean global banner when in Settings/system
++        if (mAppScopeEligible) {
++            final LinearLayout scopeRow = new LinearLayout(mContext);
++            scopeRow.setOrientation(LinearLayout.HORIZONTAL);
++            scopeRow.setPadding(0, 0, 0, p8);
 +
-+        mScopeAppBtn = makeSegmentButton("앱: " + mFgLabel);
-+        mScopeAppBtn.setMaxLines(1);
-+        mScopeAppBtn.setEllipsize(TextUtils.TruncateAt.END);
-+        mScopeAppBtn.setOnClickListener(v -> {
-+            if (mAppScopeEligible && !mEditingApp) {
-+                mEditingApp = true;
-+                loadWorkingProfile();
-+                mInitialDpi = mProfile[7];
-+                refreshUi();
-+            }
-+        });
-+        scopeRow.addView(mScopeAppBtn, weightedParams(dp(4)));
++            mScopeAppBtn = makeSegmentButton("앱: " + mFgLabel);
++            mScopeAppBtn.setMaxLines(1);
++            mScopeAppBtn.setEllipsize(TextUtils.TruncateAt.END);
++            mScopeAppBtn.setOnClickListener(v -> {
++                if (!mEditingApp) {
++                    mEditingApp = true;
++                    loadWorkingProfile();
++                    mInitialDpi = mProfile[7];
++                    refreshUi();
++                }
++            });
++            scopeRow.addView(mScopeAppBtn, weightedParams(dp(4)));
 +
-+        mScopeGlobalBtn = makeSegmentButton("전체 기본값");
-+        mScopeGlobalBtn.setOnClickListener(v -> {
-+            if (mEditingApp) {
-+                mEditingApp = false;
-+                loadWorkingProfile();
-+                mInitialDpi = mProfile[7];
-+                refreshUi();
-+            }
-+        });
-+        scopeRow.addView(mScopeGlobalBtn, weightedParams(0));
-+        root.addView(scopeRow);
++            mScopeGlobalBtn = makeSegmentButton("전체 기본값");
++            mScopeGlobalBtn.setOnClickListener(v -> {
++                if (mEditingApp) {
++                    mEditingApp = false;
++                    loadWorkingProfile();
++                    mInitialDpi = mProfile[7];
++                    refreshUi();
++                }
++            });
++            scopeRow.addView(mScopeGlobalBtn, weightedParams(0));
++            root.addView(scopeRow);
++        } else {
++            mScopeAppBtn = null;
++            mScopeGlobalBtn = null;
++            final TextView globalBanner = new TextView(mContext);
++            globalBanner.setText("전체 기본값 설정 (개별 설정이 없는 모든 앱에 적용)");
++            globalBanner.setTextColor(0xFF333333);
++            globalBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++            globalBanner.setGravity(Gravity.CENTER);
++            globalBanner.setPadding(p8, dp(5), p8, dp(5));
++            globalBanner.setBackground(makeBoxDrawable(SUBTLE_FILL, dp(3), SUBTLE_BORDER, 1));
++            final LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++            bannerLp.bottomMargin = p8;
++            root.addView(globalBanner, bannerLp);
++        }
++
++        // One-tap Presets
++        root.addView(makeSectionLabel("추천 프리셋"));
++        final LinearLayout presetRow = new LinearLayout(mContext);
++        presetRow.setOrientation(LinearLayout.HORIZONTAL);
++        presetRow.setPadding(0, dp(4), 0, p8);
++        for (int i = 0; i < PRESET_LABELS.length; i++) {
++            final int pIdx = i;
++            final TextView btn = makeSegmentButton(PRESET_LABELS[i]);
++            btn.setOnClickListener(v -> applyPreset(pIdx));
++            mPresetBtns[i] = btn;
++            presetRow.addView(btn, weightedParams(i < PRESET_LABELS.length - 1 ? dp(4) : 0));
++        }
++        root.addView(presetRow);
 +
 +        // Refresh mode 2x3 grid + live description
 +        root.addView(makeSectionLabel("새로고침 방식"));
@@ -72386,8 +72436,29 @@ index 00000000..b16eadfd
 +            saveAndApply(false);
 +        }));
 +
-+        // Dithering / Monochrome mode
-+        root.addView(makeSectionLabel("디더링 / 흑백"));
++        // Collapsible Advanced Settings toggle
++        mAdvancedToggleBtn = new TextView(mContext);
++        mAdvancedToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        mAdvancedToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
++        mAdvancedToggleBtn.setTextColor(Color.BLACK);
++        mAdvancedToggleBtn.setGravity(Gravity.CENTER);
++        mAdvancedToggleBtn.setPadding(p8, dp(7), p8, dp(7));
++        mAdvancedToggleBtn.setBackground(makeBoxDrawable(SUBTLE_FILL, dp(3), SUBTLE_BORDER, 1));
++        mAdvancedToggleBtn.setOnClickListener(v -> {
++            mAdvancedExpanded = !mAdvancedExpanded;
++            refreshAdvancedVisibility();
++        });
++        final LinearLayout.LayoutParams advToggleLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        advToggleLp.bottomMargin = p8;
++        root.addView(mAdvancedToggleBtn, advToggleLp);
++
++        // Advanced Container (collapsed by default)
++        mAdvancedContainer = new LinearLayout(mContext);
++        mAdvancedContainer.setOrientation(LinearLayout.VERTICAL);
++        mAdvancedContainer.setVisibility(View.GONE);
++
++        mAdvancedContainer.addView(makeSectionLabel("디더링 / 흑백"));
 +        final LinearLayout ditherRow = new LinearLayout(mContext);
 +        ditherRow.setOrientation(LinearLayout.HORIZONTAL);
 +        ditherRow.setPadding(0, dp(4), 0, p8);
@@ -72401,79 +72472,80 @@ index 00000000..b16eadfd
 +            mDitherBtns[i] = btn;
 +            ditherRow.addView(btn, weightedParams(i < 3 ? dp(4) : 0));
 +        }
-+        root.addView(ditherRow);
++        mAdvancedContainer.addView(ditherRow);
 +
-+        // Compact 2-col Stepper Row 1: Auto Refresh + Refresh Delay
 +        final LinearLayout row1 = new LinearLayout(mContext);
 +        row1.setOrientation(LinearLayout.HORIZONTAL);
-+        row1.setPadding(0, 0, 0, dp(6));
-+
++        row1.setPadding(0, 0, 0, p6);
 +        mAutoRefreshVal = new TextView(mContext);
 +        row1.addView(makeStepperCard("자동 전체 새로고침", mAutoRefreshVal,
 +                () -> stepAutoRefresh(-1), () -> stepAutoRefresh(1), null),
-+                weightedParams(dp(6)));
-+
++                weightedParams(p6));
 +        mRefreshDelayVal = new TextView(mContext);
 +        row1.addView(makeStepperCard("새로고침 타이밍 (공통)", mRefreshDelayVal,
 +                () -> stepRefreshDelay(-1), () -> stepRefreshDelay(1), null),
 +                weightedParams(0));
-+        root.addView(row1);
++        mAdvancedContainer.addView(row1);
 +
-+        // Compact 2-col Stepper Row 2: Anim Filter + Text Boldness
 +        final LinearLayout row2 = new LinearLayout(mContext);
 +        row2.setOrientation(LinearLayout.HORIZONTAL);
-+        row2.setPadding(0, 0, 0, dp(6));
-+
++        row2.setPadding(0, 0, 0, mAppScopeEligible ? p6 : p8);
 +        mAnimFilterVal = new TextView(mContext);
 +        row2.addView(makeStepperCard("애니메이션 필터", mAnimFilterVal,
 +                () -> stepAnimFilter(-1), () -> stepAnimFilter(1), null),
-+                weightedParams(dp(6)));
-+
++                weightedParams(p6));
 +        mTextBoldVal = new TextView(mContext);
-+        row2.addView(makeStepperCard("글자 진하기", mTextBoldVal,
++        row2.addView(makeStepperCard("글자 진하기 (다음 화면)", mTextBoldVal,
 +                () -> stepTextBold(-1), () -> stepTextBold(1), null),
 +                weightedParams(0));
-+        root.addView(row2);
++        mAdvancedContainer.addView(row2);
 +
-+        // Compact inline App DPI row
-+        final LinearLayout dpiCard = new LinearLayout(mContext);
-+        dpiCard.setOrientation(LinearLayout.HORIZONTAL);
-+        dpiCard.setGravity(Gravity.CENTER_VERTICAL);
-+        dpiCard.setPadding(dp(8), dp(5), dp(6), dp(5));
-+        dpiCard.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++        if (mAppScopeEligible) {
++            final LinearLayout dpiCard = new LinearLayout(mContext);
++            dpiCard.setOrientation(LinearLayout.HORIZONTAL);
++            dpiCard.setGravity(Gravity.CENTER_VERTICAL);
++            dpiCard.setPadding(p8, dp(5), p6, dp(5));
++            dpiCard.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
 +
-+        final TextView dpiLabel = new TextView(mContext);
-+        dpiLabel.setText("앱 DPI");
-+        dpiLabel.setTextColor(Color.BLACK);
-+        dpiLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+        dpiLabel.setTypeface(Typeface.DEFAULT_BOLD);
-+        dpiCard.addView(dpiLabel, marginEndParams(dp(8)));
++            final TextView dpiLabel = new TextView(mContext);
++            dpiLabel.setText("앱 DPI");
++            dpiLabel.setTextColor(Color.BLACK);
++            dpiLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++            dpiLabel.setTypeface(Typeface.DEFAULT_BOLD);
++            dpiCard.addView(dpiLabel, marginEndParams(p8));
 +
-+        mDpiMinusBtn = makeMiniStepButton("-");
-+        mDpiMinusBtn.setOnClickListener(v -> stepDpi(-1));
-+        dpiCard.addView(mDpiMinusBtn);
++            mDpiMinusBtn = makeMiniStepButton("-");
++            mDpiMinusBtn.setOnClickListener(v -> stepDpi(-1));
++            dpiCard.addView(mDpiMinusBtn);
 +
-+        mDpiVal = new TextView(mContext);
-+        mDpiVal.setGravity(Gravity.CENTER);
-+        mDpiVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-+        mDpiVal.setTypeface(Typeface.DEFAULT_BOLD);
-+        dpiCard.addView(mDpiVal, new LinearLayout.LayoutParams(
-+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++            mDpiVal = new TextView(mContext);
++            mDpiVal.setGravity(Gravity.CENTER);
++            mDpiVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++            mDpiVal.setTypeface(Typeface.DEFAULT_BOLD);
++            dpiCard.addView(mDpiVal, new LinearLayout.LayoutParams(
++                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +
-+        mDpiPlusBtn = makeMiniStepButton("+");
-+        mDpiPlusBtn.setOnClickListener(v -> stepDpi(1));
-+        dpiCard.addView(mDpiPlusBtn, marginEndParams(dp(8)));
++            mDpiPlusBtn = makeMiniStepButton("+");
++            mDpiPlusBtn.setOnClickListener(v -> stepDpi(1));
++            dpiCard.addView(mDpiPlusBtn, marginEndParams(p8));
 +
-+        mRestartBtn = makeSegmentButton("재시작");
-+        mRestartBtn.setMinHeight(dp(28));
-+        mRestartBtn.setPadding(dp(10), dp(3), dp(10), dp(3));
-+        mRestartBtn.setOnClickListener(v -> restartCurrentApp());
-+        dpiCard.addView(mRestartBtn);
++            mRestartBtn = makeSegmentButton("재시작");
++            mRestartBtn.setMinHeight(dp(28));
++            mRestartBtn.setPadding(dp(10), dp(3), dp(10), dp(3));
++            mRestartBtn.setOnClickListener(v -> restartCurrentApp());
++            dpiCard.addView(mRestartBtn);
 +
-+        final LinearLayout.LayoutParams dpiCardLp = new LinearLayout.LayoutParams(
-+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        dpiCardLp.bottomMargin = p8;
-+        root.addView(dpiCard, dpiCardLp);
++            final LinearLayout.LayoutParams dpiCardLp = new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++            dpiCardLp.bottomMargin = p8;
++            mAdvancedContainer.addView(dpiCard, dpiCardLp);
++        } else {
++            mDpiVal = null;
++            mDpiMinusBtn = null;
++            mDpiPlusBtn = null;
++            mRestartBtn = null;
++        }
++        root.addView(mAdvancedContainer);
 +
 +        // Footer bar
 +        final LinearLayout footer = new LinearLayout(mContext);
@@ -72481,7 +72553,7 @@ index 00000000..b16eadfd
 +
 +        final TextView fullRefreshBtn = makeSegmentButton("지금 전체 새로고침");
 +        fullRefreshBtn.setOnClickListener(v -> sendFullRefresh());
-+        footer.addView(fullRefreshBtn, weightedParams(dp(6)));
++        footer.addView(fullRefreshBtn, weightedParams(p6));
 +
 +        final TextView doneBtn = makeSegmentButton("완료");
 +        doneBtn.setBackground(makeBoxDrawable(Color.BLACK, dp(3), Color.BLACK, 1));
@@ -72495,6 +72567,38 @@ index 00000000..b16eadfd
 +        scroll.setVerticalScrollBarEnabled(false);
 +        scroll.addView(root);
 +        return scroll;
++    }
++
++    private void refreshAdvancedVisibility() {
++        if (mAdvancedContainer == null || mAdvancedToggleBtn == null) {
++            return;
++        }
++        mAdvancedContainer.setVisibility(mAdvancedExpanded ? View.VISIBLE : View.GONE);
++        mAdvancedToggleBtn.setText(mAdvancedExpanded
++                ? "고급 설정 (디더링 · 주기 · 타이밍 · 필터 · 글자) ▴"
++                : "고급 설정 (디더링 · 주기 · 타이밍 · 필터 · 글자) ▾");
++        if (mRootLayout != null) {
++            ReaderEinkRefresh.invalidate(mRootLayout);
++        }
++    }
++
++    private void applyPreset(int index) {
++        if (index < 0 || index >= PRESET_VALUES.length) {
++            return;
++        }
++        final int[] p = PRESET_VALUES[index];
++        System.arraycopy(p, 0, mProfile, 0, p.length);
++        saveAndApply(false);
++    }
++
++    private boolean matchesPreset(int index) {
++        final int[] p = PRESET_VALUES[index];
++        for (int i = 0; i < p.length; i++) {
++            if (mProfile[i] != p[i]) {
++                return false;
++            }
++        }
++        return true;
 +    }
 +
 +    private interface IntConsumer {
@@ -72527,7 +72631,7 @@ index 00000000..b16eadfd
 +        final LinearLayout card = new LinearLayout(mContext);
 +        card.setOrientation(LinearLayout.VERTICAL);
 +        card.setPadding(dp(6), dp(5), dp(6), dp(6));
-+        card.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++        card.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
 +
 +        final TextView title = new TextView(mContext);
 +        title.setText(titleText);
@@ -72595,8 +72699,6 @@ index 00000000..b16eadfd
 +        final int next = Math.max(0, Math.min(TEXT_BOLD_STEPS.length - 1, idx + delta));
 +        mProfile[6] = TEXT_BOLD_STEPS[next];
 +        saveAndApply(false);
-+        Toast.makeText(mContext, "글자 진하기는 새로 여는 화면부터 적용됩니다",
-+                Toast.LENGTH_SHORT).show();
 +    }
 +
 +    private void stepDpi(int delta) {
@@ -72661,9 +72763,14 @@ index 00000000..b16eadfd
 +    }
 +
 +    private void refreshUi() {
-+        styleSegment(mScopeAppBtn, mEditingApp && mAppScopeEligible, mAppScopeEligible);
-+        styleSegment(mScopeGlobalBtn, !mEditingApp, true);
++        if (mScopeAppBtn != null && mScopeGlobalBtn != null) {
++            styleSegment(mScopeAppBtn, mEditingApp && mAppScopeEligible, mAppScopeEligible);
++            styleSegment(mScopeGlobalBtn, !mEditingApp, true);
++        }
 +
++        for (int i = 0; i < mPresetBtns.length; i++) {
++            styleSegment(mPresetBtns[i], matchesPreset(i), true);
++        }
 +        for (int i = 0; i < 6; i++) {
 +            styleSegment(mModeBtns[i], mProfile[0] == i, true);
 +        }
@@ -72685,19 +72792,19 @@ index 00000000..b16eadfd
 +        final int tbIdx = findNearestStepIndex(TEXT_BOLD_STEPS, mProfile[6]);
 +        mTextBoldVal.setText(TEXT_BOLD_LABELS[tbIdx]);
 +
-+        final boolean dpiEnabled = mEditingApp && mAppScopeEligible;
-+        mDpiVal.setText(!dpiEnabled ? "앱 전용" : (mProfile[7] <= 0 ? "기본" : (mProfile[7] + "dpi")));
-+        mDpiVal.setTextColor(dpiEnabled ? Color.BLACK : 0xFF888888);
-+        styleMiniStep(mDpiMinusBtn, dpiEnabled);
-+        styleMiniStep(mDpiPlusBtn, dpiEnabled);
++        if (mDpiVal != null && mDpiMinusBtn != null && mDpiPlusBtn != null && mRestartBtn != null) {
++            final boolean dpiEnabled = mEditingApp && mAppScopeEligible;
++            mDpiVal.setText(!dpiEnabled ? "앱 전용" : (mProfile[7] <= 0 ? "기본" : (mProfile[7] + "dpi")));
++            mDpiVal.setTextColor(dpiEnabled ? Color.BLACK : 0xFF888888);
++            styleMiniStep(mDpiMinusBtn, dpiEnabled);
++            styleMiniStep(mDpiPlusBtn, dpiEnabled);
 +
-+        final boolean dpiDirty = dpiEnabled && (mProfile[7] != mInitialDpi || mProfile[7] > 0);
-+        mRestartBtn.setEnabled(dpiEnabled);
-+        styleSegment(mRestartBtn, dpiDirty && mProfile[7] != mInitialDpi, dpiEnabled);
-+
-+        if (mRootLayout != null) {
-+            ReaderEinkRefresh.invalidate(mRootLayout);
++            final boolean dpiDirty = dpiEnabled && (mProfile[7] != mInitialDpi || mProfile[7] > 0);
++            mRestartBtn.setEnabled(dpiEnabled);
++            styleSegment(mRestartBtn, dpiDirty && mProfile[7] != mInitialDpi, dpiEnabled);
 +        }
++
++        refreshAdvancedVisibility();
 +    }
 +
 +    private void loadWorkingProfile() {
@@ -72831,7 +72938,7 @@ index 00000000..b16eadfd
 +        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
 +        tv.setTypeface(Typeface.DEFAULT_BOLD);
 +        tv.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(28)));
-+        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
 +        return tv;
 +    }
 +
@@ -72839,7 +72946,7 @@ index 00000000..b16eadfd
 +        if (tv == null) return;
 +        tv.setEnabled(enabled);
 +        if (!enabled) {
-+            tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), 0xFFBBBBBB, 1));
++            tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
 +            tv.setTextColor(0xFF999999);
 +        } else if (selected) {
 +            tv.setBackground(makeBoxDrawable(Color.BLACK, dp(3), Color.BLACK, 1));
@@ -72853,8 +72960,7 @@ index 00000000..b16eadfd
 +    private void styleMiniStep(TextView tv, boolean enabled) {
 +        if (tv == null) return;
 +        tv.setEnabled(enabled);
-+        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3),
-+                enabled ? Color.BLACK : 0xFFBBBBBB, 1));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
 +        tv.setTextColor(enabled ? Color.BLACK : 0xFF999999);
 +    }
 +
@@ -72893,10 +72999,10 @@ index 00000000..b16eadfd
 +}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..e7a21733
+index 00000000..2ef6dd41
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,1240 @@
+@@ -0,0 +1,1510 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72906,6 +73012,7 @@ index 00000000..e7a21733
 +
 +import android.app.ActivityManager;
 +import android.app.AlertDialog;
++import android.app.Dialog;
 +import android.content.ActivityNotFoundException;
 +import android.content.BroadcastReceiver;
 +import android.content.ComponentName;
@@ -72923,6 +73030,7 @@ index 00000000..e7a21733
 +import android.graphics.Rect;
 +import android.graphics.RectF;
 +import android.graphics.Typeface;
++import android.graphics.drawable.GradientDrawable;
 +import android.net.wifi.WifiManager;
 +import android.os.BatteryManager;
 +import android.os.Handler;
@@ -72934,12 +73042,16 @@ index 00000000..e7a21733
 +import android.provider.Settings;
 +import android.text.format.Formatter;
 +import android.util.DisplayMetrics;
++import android.util.TypedValue;
 +import android.view.Gravity;
 +import android.view.MotionEvent;
 +import android.view.View;
 +import android.view.ViewConfiguration;
++import android.view.ViewGroup;
 +import android.view.Window;
 +import android.view.WindowManager;
++import android.widget.LinearLayout;
++import android.widget.TextView;
 +import android.widget.Toast;
 +
 +import com.android.systemui.statusbar.phone.SystemUIDialog;
@@ -73030,6 +73142,7 @@ index 00000000..e7a21733
 +    private boolean mVisible;
 +    private boolean mReceiversRegistered;
 +    private AlertDialog mActiveDialog;
++    private Dialog mFrontlightDialog;
 +    private ReaderEinkCenterDialog mEinkCenterDialog;
 +
 +    private final Runnable mAutoHideRunnable = this::dismiss;
@@ -73314,8 +73427,7 @@ index 00000000..e7a21733
 +        switch (button) {
 +            case BTN_FRONTLIGHT:
 +                dismissImmediate();
-+                launchComponent(mContext.getPackageName(),
-+                        "com.android.systemui.ridi.ReaderQuickPanelActivity");
++                showFrontlightOverlay();
 +                break;
 +            case BTN_WAVEFORM:
 +                dismissImmediate();
@@ -73652,6 +73764,13 @@ index 00000000..e7a21733
 +        if (mEinkCenterDialog != null && mEinkCenterDialog.isShowing()) {
 +            mEinkCenterDialog.dismiss();
 +        }
++        if (mFrontlightDialog != null && mFrontlightDialog.isShowing()) {
++            try {
++                mFrontlightDialog.dismiss();
++            } catch (RuntimeException ignored) {
++            }
++        }
++        mFrontlightDialog = null;
 +        if (mActiveDialog != null && mActiveDialog.isShowing()) {
 +            try {
 +                mActiveDialog.dismiss();
@@ -73659,6 +73778,263 @@ index 00000000..e7a21733
 +            }
 +        }
 +        mActiveDialog = null;
++    }
++
++    private void showFrontlightOverlay() {
++        dismissActiveDialog();
++        final ReaderFrontlightController.State initial = ReaderFrontlightController.state(mContext);
++        final int[] briHolder = {initial.brightness};
++        final int maxBri = Math.max(1, initial.maxBrightness);
++        final int[] colHolder = {initial.color};
++        final int maxCol = initial.maxColor;
++        final float d = mContext.getResources().getDisplayMetrics().density;
++        final int p8 = Math.round(8f * d);
++        final int p12 = Math.round(12f * d);
++
++        final Dialog dialog = new Dialog(
++                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog);
++        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
++
++        final LinearLayout root = new LinearLayout(mContext);
++        root.setOrientation(LinearLayout.VERTICAL);
++        root.setBackgroundColor(Color.WHITE);
++        root.setPadding(p12, p8, p12, p12);
++
++        final LinearLayout header = new LinearLayout(mContext);
++        header.setOrientation(LinearLayout.HORIZONTAL);
++        header.setGravity(Gravity.CENTER_VERTICAL);
++        header.setPadding(0, 0, 0, p8);
++
++        final TextView title = new TextView(mContext);
++        title.setText("프론트라이트 조절");
++        title.setTextColor(Color.BLACK);
++        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
++        title.setTypeface(Typeface.DEFAULT_BOLD);
++        header.addView(title, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        final TextView closeBtn = makeOverlayBtn(d, "닫기", false);
++        closeBtn.setOnClickListener(v -> dialog.dismiss());
++        header.addView(closeBtn);
++        root.addView(header);
++
++        final TextView briLabel = new TextView(mContext);
++        briLabel.setTextColor(Color.BLACK);
++        briLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        briLabel.setTypeface(Typeface.DEFAULT_BOLD);
++        root.addView(briLabel);
++
++        final int[] briPctSteps = {0, 20, 40, 60, 80, 100};
++        final TextView[] briBtns = new TextView[briPctSteps.length];
++        final LinearLayout briRow = new LinearLayout(mContext);
++        briRow.setOrientation(LinearLayout.HORIZONTAL);
++        briRow.setGravity(Gravity.CENTER_VERTICAL);
++        briRow.setPadding(0, Math.round(4f * d), 0, p8);
++
++        final TextView colLabel = maxCol > 0 ? new TextView(mContext) : null;
++        final int[] colPctSteps = {0, 25, 50, 75, 100};
++        final TextView[] colBtns = new TextView[colPctSteps.length];
++        final TextView toggleBtn = makeOverlayBtn(d, "", false);
++
++        final Runnable refreshLightUi = () -> {
++            final int bPct = Math.round(briHolder[0] * 100f / maxBri);
++            briLabel.setText("밝기: " + bPct + "% (" + briHolder[0] + "/" + maxBri + ")");
++            int nearestB = 0;
++            int minBDiff = 999;
++            for (int i = 0; i < briPctSteps.length; i++) {
++                final int diff = Math.abs(briPctSteps[i] - bPct);
++                if (diff < minBDiff) {
++                    minBDiff = diff;
++                    nearestB = i;
++                }
++            }
++            for (int i = 0; i < briBtns.length; i++) {
++                styleOverlayBtn(d, briBtns[i], i == nearestB);
++            }
++            toggleBtn.setText(briHolder[0] > 0 ? "조명 끄기" : "조명 켜기");
++            if (colLabel != null) {
++                final int cPct = Math.round(colHolder[0] * 100f / maxCol);
++                colLabel.setText("색온도 (차가움 ↔ 따뜻함): " + cPct + "%");
++                int nearestC = 0;
++                int minCDiff = 999;
++                for (int i = 0; i < colPctSteps.length; i++) {
++                    final int diff = Math.abs(colPctSteps[i] - cPct);
++                    if (diff < minCDiff) {
++                        minCDiff = diff;
++                        nearestC = i;
++                    }
++                }
++                for (int i = 0; i < colBtns.length; i++) {
++                    styleOverlayBtn(d, colBtns[i], i == nearestC);
++                }
++            }
++            ReaderEinkRefresh.invalidate(root);
++        };
++
++        final TextView bMinus = makeOverlayBtn(d, "-", false);
++        bMinus.setOnClickListener(v -> {
++            final int step = Math.max(1, maxBri / 20);
++            final int next = Math.max(0, briHolder[0] - step);
++            final ReaderFrontlightController.State s =
++                    ReaderFrontlightController.setBrightness(mContext, next);
++            briHolder[0] = s.success ? s.brightness : next;
++            refreshLightUi.run();
++        });
++        briRow.addView(bMinus, overlayWeightedLp(d, 0.7f, Math.round(4f * d)));
++
++        for (int i = 0; i < briPctSteps.length; i++) {
++            final int targetBri = Math.round((briPctSteps[i] / 100f) * maxBri);
++            final TextView btn = makeOverlayBtn(d, briPctSteps[i] + "%", false);
++            btn.setOnClickListener(v -> {
++                final ReaderFrontlightController.State s =
++                        ReaderFrontlightController.setBrightness(mContext, targetBri);
++                briHolder[0] = s.success ? s.brightness : targetBri;
++                refreshLightUi.run();
++            });
++            briBtns[i] = btn;
++            briRow.addView(btn, overlayWeightedLp(d, 1f, Math.round(4f * d)));
++        }
++
++        final TextView bPlus = makeOverlayBtn(d, "+", false);
++        bPlus.setOnClickListener(v -> {
++            final int step = Math.max(1, maxBri / 20);
++            final int next = Math.min(maxBri, briHolder[0] + step);
++            final ReaderFrontlightController.State s =
++                    ReaderFrontlightController.setBrightness(mContext, next);
++            briHolder[0] = s.success ? s.brightness : next;
++            refreshLightUi.run();
++        });
++        briRow.addView(bPlus, overlayWeightedLp(d, 0.7f, 0));
++        root.addView(briRow);
++
++        if (colLabel != null && maxCol > 0) {
++            colLabel.setTextColor(Color.BLACK);
++            colLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++            colLabel.setTypeface(Typeface.DEFAULT_BOLD);
++            root.addView(colLabel);
++
++            final LinearLayout colRow = new LinearLayout(mContext);
++            colRow.setOrientation(LinearLayout.HORIZONTAL);
++            colRow.setGravity(Gravity.CENTER_VERTICAL);
++            colRow.setPadding(0, Math.round(4f * d), 0, p8);
++
++            final TextView cMinus = makeOverlayBtn(d, "-", false);
++            cMinus.setOnClickListener(v -> {
++                final int next = Math.max(0, colHolder[0] - 1);
++                final ReaderFrontlightController.State s =
++                        ReaderFrontlightController.setColor(mContext, next);
++                colHolder[0] = s.success ? s.color : next;
++                refreshLightUi.run();
++            });
++            colRow.addView(cMinus, overlayWeightedLp(d, 0.7f, Math.round(4f * d)));
++
++            for (int i = 0; i < colPctSteps.length; i++) {
++                final int targetCol = Math.round((colPctSteps[i] / 100f) * maxCol);
++                final TextView btn = makeOverlayBtn(d, colPctSteps[i] + "%", false);
++                btn.setOnClickListener(v -> {
++                    final ReaderFrontlightController.State s =
++                            ReaderFrontlightController.setColor(mContext, targetCol);
++                    colHolder[0] = s.success ? s.color : targetCol;
++                    refreshLightUi.run();
++                });
++                colBtns[i] = btn;
++                colRow.addView(btn, overlayWeightedLp(d, 1f, Math.round(4f * d)));
++            }
++
++            final TextView cPlus = makeOverlayBtn(d, "+", false);
++            cPlus.setOnClickListener(v -> {
++                final int next = Math.min(maxCol, colHolder[0] + 1);
++                final ReaderFrontlightController.State s =
++                        ReaderFrontlightController.setColor(mContext, next);
++                colHolder[0] = s.success ? s.color : next;
++                refreshLightUi.run();
++            });
++            colRow.addView(cPlus, overlayWeightedLp(d, 0.7f, 0));
++            root.addView(colRow);
++        }
++
++        final LinearLayout footer = new LinearLayout(mContext);
++        footer.setOrientation(LinearLayout.HORIZONTAL);
++        toggleBtn.setOnClickListener(v -> {
++            sendSettingsQuickAction(ACTION_TOGGLE_FRONTLIGHT, null, -1);
++            briHolder[0] = briHolder[0] > 0 ? 0 : Math.min(maxBri, Math.max(5, Math.round(maxBri * 0.3f)));
++            refreshLightUi.run();
++        });
++        footer.addView(toggleBtn, overlayWeightedLp(d, 1f, Math.round(6f * d)));
++
++        final TextView doneBtn = makeOverlayBtn(d, "완료", true);
++        doneBtn.setOnClickListener(v -> dialog.dismiss());
++        footer.addView(doneBtn, overlayWeightedLp(d, 0.8f, 0));
++        root.addView(footer);
++
++        final View bottomDivider = new View(mContext);
++        bottomDivider.setBackgroundColor(Color.BLACK);
++        final LinearLayout wrap = new LinearLayout(mContext);
++        wrap.setOrientation(LinearLayout.VERTICAL);
++        wrap.setBackgroundColor(Color.WHITE);
++        wrap.addView(root);
++        wrap.addView(bottomDivider, new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, Math.round(2f * d))));
++
++        dialog.setContentView(wrap);
++        dialog.setCanceledOnTouchOutside(true);
++        final Window window = dialog.getWindow();
++        if (window != null) {
++            window.setType(WindowManager.LayoutParams.TYPE_STATUS_BAR_PANEL);
++            window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM
++                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED);
++            window.setWindowAnimations(0);
++            window.setDimAmount(0f);
++            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
++            window.setGravity(Gravity.TOP | Gravity.FILL_HORIZONTAL);
++            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
++                    ViewGroup.LayoutParams.WRAP_CONTENT);
++            final GradientDrawable bg = new GradientDrawable();
++            bg.setColor(Color.WHITE);
++            window.setBackgroundDrawable(bg);
++        }
++        SystemUIDialog.setShowForAllUsers(dialog, true);
++        dialog.setOnDismissListener(dw -> {
++            if (mFrontlightDialog == dialog) {
++                mFrontlightDialog = null;
++            }
++            if (mVisible) {
++                syncSettingsValues();
++            }
++        });
++        mFrontlightDialog = dialog;
++        refreshLightUi.run();
++        dialog.show();
++    }
++
++    private TextView makeOverlayBtn(float d, String text, boolean selected) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMinHeight(Math.round(34f * d));
++        tv.setPadding(Math.round(6f * d), Math.round(4f * d),
++                Math.round(6f * d), Math.round(4f * d));
++        styleOverlayBtn(d, tv, selected);
++        return tv;
++    }
++
++    private static void styleOverlayBtn(float d, TextView tv, boolean selected) {
++        final GradientDrawable gd = new GradientDrawable();
++        gd.setCornerRadius(Math.round(3f * d));
++        gd.setStroke(Math.max(1, Math.round(d)), Color.BLACK);
++        gd.setColor(selected ? Color.BLACK : Color.WHITE);
++        tv.setBackground(gd);
++        tv.setTextColor(selected ? Color.WHITE : Color.BLACK);
++    }
++
++    private static LinearLayout.LayoutParams overlayWeightedLp(
++            float d, float weight, int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, weight);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
 +    }
 +
 +    public void showEinkCenter() {
@@ -76411,10 +76787,10 @@ index 91809a1..3c791fd 100644
              rowView.setOnClickListener(row.action == null ? null : v -> row.action.run());
              // setOnClickListener(null) also sets clickable; apply the row policy last.
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..24a6f3d 100644
+index 6d48c45..f9e9e9e 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -6,40 +6,146 @@
+@@ -6,40 +6,159 @@
  package com.android.settings.ridi;
  
  import android.app.Activity;
@@ -76434,10 +76810,13 @@ index 6d48c45..24a6f3d 100644
 +import android.content.pm.PackageInfo;
 +import android.content.pm.PackageManager;
 +import android.content.pm.ResolveInfo;
++import android.database.ContentObserver;
 +import android.net.wifi.WifiConfiguration;
 +import android.net.wifi.WifiManager;
  import android.os.Bundle;
 +import android.os.Environment;
++import android.os.Handler;
++import android.os.Looper;
  import android.os.PowerManager;
 +import android.os.Process;
 +import android.os.StatFs;
@@ -76557,11 +76936,21 @@ index 6d48c45..24a6f3d 100644
 +    private int mSubReturnTab = TAB_DEVICE;
      private boolean mHasResumed;
 +    private boolean mResetIncludeStorage;
++    private boolean mLiveObserverRegistered;
 +    private final Map<String, DexoptStatus> mDexoptStatusCache = new HashMap<>();
++    private final ContentObserver mLiveSettingsObserver =
++            new ContentObserver(new Handler(Looper.getMainLooper())) {
++                @Override
++                public void onChange(boolean selfChange) {
++                    if (!isFinishing() && mAdapter != null) {
++                        refreshCurrentView(false);
++                    }
++                }
++            };
  
      @Override
      protected void onCreate(Bundle savedInstanceState) {
-@@ -48,6 +154,11 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -48,6 +167,11 @@ public class RidiReaderSettingsActivity extends Activity {
          setContentView(R.layout.ridi_reader_settings);
          initBatteryPercentDefault();
          mList = findViewById(R.id.settings_list);
@@ -76573,7 +76962,7 @@ index 6d48c45..24a6f3d 100644
          mTabs = new TextView[] {
                  findViewById(R.id.tab_display),
                  findViewById(R.id.tab_network),
-@@ -61,24 +172,166 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -61,24 +185,200 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -76656,6 +77045,7 @@ index 6d48c45..24a6f3d 100644
      protected void onResume() {
          super.onResume();
          overridePendingTransition(0, 0);
++        registerLiveSettingsObserver();
          if (mHasResumed && mAdapter != null) {
 -            mAdapter.replace(itemsForTab(mCurrentTab));
 +            refreshCurrentView(false);
@@ -76663,6 +77053,39 @@ index 6d48c45..24a6f3d 100644
          mHasResumed = true;
      }
  
++    @Override
++    protected void onPause() {
++        unregisterLiveSettingsObserver();
++        super.onPause();
++    }
++
++    private void registerLiveSettingsObserver() {
++        if (mLiveObserverRegistered) {
++            return;
++        }
++        final ContentResolver cr = getContentResolver();
++        final String[] keys = {
++                RidiQuickActionReceiver.SETTING_EINK_GLOBAL_PROFILE,
++                RidiQuickActionReceiver.SETTING_EINK_APP_PROFILES,
++                RidiQuickActionReceiver.SETTING_AUTO_REFRESH_DELAY,
++                "ridi_frontlight_level",
++                "ridi_cpu_profile"
++        };
++        for (String key : keys) {
++            cr.registerContentObserver(
++                    Settings.System.getUriFor(key), false, mLiveSettingsObserver);
++        }
++        mLiveObserverRegistered = true;
++    }
++
++    private void unregisterLiveSettingsObserver() {
++        if (!mLiveObserverRegistered) {
++            return;
++        }
++        getContentResolver().unregisterContentObserver(mLiveSettingsObserver);
++        mLiveObserverRegistered = false;
++    }
++
 +    private void refreshCurrentView(boolean resetScroll) {
 +        if (mSubPage == SUB_BUTTONS) {
 +            mAdapter.replace(buttonSettingsItems());
@@ -76741,7 +77164,7 @@ index 6d48c45..24a6f3d 100644
          for (int i = 0; i < mTabs.length; i++) {
              mTabs[i].setBackgroundResource(i == tab
                      ? R.drawable.ridi_tab_selected : android.R.color.white);
-@@ -89,24 +342,29 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -89,24 +389,29 @@ public class RidiReaderSettingsActivity extends Activity {
          } else {
              mAdapter.replace(itemsForTab(tab));
          }
@@ -76776,7 +77199,7 @@ index 6d48c45..24a6f3d 100644
                                  "켜져 있었을 때만 화면을 켜면 다시 켜기",
                                  Settings.System.getInt(getContentResolver(),
                                          "ridi_wifi_off_during_sleep", 1) != 0, () -> {
-@@ -116,7 +374,8 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -116,7 +421,8 @@ public class RidiReaderSettingsActivity extends Activity {
                                              "ridi_wifi_off_during_sleep", enabled == 0 ? 1 : 0);
                                      showTab(TAB_NETWORK);
                                  }),
@@ -76786,7 +77209,7 @@ index 6d48c45..24a6f3d 100644
                                  timeFormatSummary(), is24HourFormat(),
                                  this::toggleTimeFormat),
                          item(R.drawable.ridi_icon_date, "날짜 및 시간",
-@@ -125,9 +384,17 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -125,9 +431,17 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_APPS:
                  return new Item[] {
@@ -76804,7 +77227,7 @@ index 6d48c45..24a6f3d 100644
                          item(R.drawable.ridi_icon_storage, "저장소",
                                  "내부 저장소와 SD 카드",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_STORAGE)),
-@@ -137,54 +404,93 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -137,54 +451,93 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_DEVICE:
                  return new Item[] {
@@ -76872,7 +77295,7 @@ index 6d48c45..24a6f3d 100644
 +                        switchItem(R.drawable.ridi_icon_contrast, "고대비 / 진한 텍스트",
 +                                "얇거나 흐린 글씨를 진하고 굵게 표시",
 +                                isHighTextContrastEnabled(), this::toggleHighTextContrast),
-+                        item(R.drawable.ridi_icon_contrast, "고대비 텍스트 굵기",
++                        item(R.drawable.ridi_icon_contrast, "글자 진하기",
 +                                highContrastBoldnessSummary(), this::pickHighContrastBoldness),
 +                        headerItem("E-Ink · 시스템 바"),
 +                        item(R.drawable.ridi_icon_refresh, "E-Ink 설정",
@@ -76919,7 +77342,7 @@ index 6d48c45..24a6f3d 100644
                  };
          }
      }
-@@ -283,7 +589,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -283,7 +636,7 @@ public class RidiReaderSettingsActivity extends Activity {
                  checked = i;
              }
          }
@@ -76928,7 +77351,7 @@ index 6d48c45..24a6f3d 100644
                  .setTitle("슬립 모드 타이머")
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      Settings.System.putInt(getContentResolver(),
-@@ -292,8 +598,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -292,8 +645,7 @@ public class RidiReaderSettingsActivity extends Activity {
                      dialog.dismiss();
                      showTab(TAB_DISPLAY);
                  })
@@ -76938,7 +77361,7 @@ index 6d48c45..24a6f3d 100644
      }
  
      private void pickNavBarTimeout() {
-@@ -310,15 +615,14 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -310,15 +662,14 @@ public class RidiReaderSettingsActivity extends Activity {
                  break;
              }
          }
@@ -76957,7 +77380,7 @@ index 6d48c45..24a6f3d 100644
      }
  
      /**
-@@ -375,8 +679,1024 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,8 +726,1024 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -77151,7 +77574,7 @@ index 6d48c45..24a6f3d 100644
 +    private void pickHighContrastBoldness() {
 +        final int current = getHighContrastBoldness();
 +        showEinkDialog(new AlertDialog.Builder(this)
-+                .setTitle("고대비 텍스트 굵기")
++                .setTitle("글자 진하기")
 +                .setSingleChoiceItems(HIGH_CONTRAST_BOLDNESS_LABELS, current, (dialog, which) -> {
 +                    try {
 +                        SystemProperties.set(HIGH_CONTRAST_BOLDNESS_PROPERTY,
@@ -77983,7 +78406,7 @@ index 6d48c45..24a6f3d 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1705,772 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1752,787 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -78452,6 +78875,7 @@ index 6d48c45..24a6f3d 100644
 +        final PackageManager pm = getPackageManager();
 +        final List<String> pkgs = new ArrayList<>(map.keySet());
 +        final String[] labels = new String[pkgs.size()];
++        final String[] appNames = new String[pkgs.size()];
 +        for (int i = 0; i < pkgs.size(); i++) {
 +            final String pkg = pkgs.get(i);
 +            CharSequence appLabel = pkg;
@@ -78460,9 +78884,10 @@ index 6d48c45..24a6f3d 100644
 +                appLabel = pm.getApplicationLabel(ai);
 +            } catch (PackageManager.NameNotFoundException ignored) {
 +            }
++            appNames[i] = appLabel.toString();
 +            final int[] p = map.get(pkg);
 +            final StringBuilder detail = new StringBuilder();
-+            detail.append(appLabel).append("\n  ")
++            detail.append(appNames[i]).append("\n  ")
 +                    .append(RidiQuickActionReceiver.EINK_MODE_SHORT[clampIndex(p[0], 5)])
 +                    .append(" · 어두운색 ").append(p[1])
 +                    .append(" · 표백 ").append(p[2]);
@@ -78474,20 +78899,32 @@ index 6d48c45..24a6f3d 100644
 +                .setTitle("앱별 E-Ink 프로필 (탭하여 초기화)")
 +                .setItems(labels, (dialog, which) -> {
 +                    final String targetPkg = pkgs.get(which);
-+                    map.remove(targetPkg);
-+                    RidiQuickActionReceiver.saveAppProfilesMap(cr, map);
-+                    refreshCurrentView(false);
-+                    Toast.makeText(this, "앱 프로필이 초기화되었습니다.",
-+                            Toast.LENGTH_SHORT).show();
++                    final String targetName = appNames[which];
++                    showEinkDialog(new AlertDialog.Builder(this)
++                            .setTitle("앱 프로필 초기화")
++                            .setMessage(targetName + "의 개별 E-Ink 설정을 초기화하고 전체 기본값을 따르도록 할까요?")
++                            .setPositiveButton("초기화", (d2, w2) -> {
++                                map.remove(targetPkg);
++                                RidiQuickActionReceiver.saveAppProfilesMap(cr, map);
++                                refreshCurrentView(false);
++                                Toast.makeText(this, targetName + " 프로필을 초기화했습니다.",
++                                        Toast.LENGTH_SHORT).show();
++                            })
++                            .setNegativeButton(android.R.string.cancel, null));
 +                })
 +                .setNeutralButton("전체 초기화", (dialog, which) -> {
-+                    Settings.System.putString(cr,
-+                            RidiQuickActionReceiver.SETTING_EINK_APP_PROFILES, "");
-+                    refreshCurrentView(false);
-+                    Toast.makeText(this, "모든 앱 E-Ink 프로필을 초기화했습니다.",
-+                            Toast.LENGTH_SHORT).show();
-                 })
--                .show();
++                    showEinkDialog(new AlertDialog.Builder(this)
++                            .setTitle("모든 앱 프로필 초기화")
++                            .setMessage("저장된 모든 앱별 E-Ink 설정(" + pkgs.size() + "개)을 초기화할까요?")
++                            .setPositiveButton("모두 초기화", (d2, w2) -> {
++                                Settings.System.putString(cr,
++                                        RidiQuickActionReceiver.SETTING_EINK_APP_PROFILES, "");
++                                refreshCurrentView(false);
++                                Toast.makeText(this, "모든 앱 E-Ink 프로필을 초기화했습니다.",
++                                        Toast.LENGTH_SHORT).show();
++                            })
++                            .setNegativeButton(android.R.string.cancel, null));
++                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -78718,7 +79155,8 @@ index 6d48c45..24a6f3d 100644
 +                    Settings.System.putInt(getContentResolver(), key, which);
 +                    dialog.dismiss();
 +                    showButtonSettings();
-+                })
+                 })
+-                .show();
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -78757,7 +79195,7 @@ index 6d48c45..24a6f3d 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2478,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2540,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -78770,7 +79208,7 @@ index 6d48c45..24a6f3d 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2506,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2568,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
@@ -82797,7 +83235,7 @@ index 119d92c..7e52f2d 100644
          PLOG(ERROR) << getId() << " failed to mount " << mDevPath;
          return -EIO;
 diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..edfd402 100644
+index ed65de8..e2ad5a5 100644
 --- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 +++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 @@ -29,12 +29,15 @@
@@ -82831,7 +83269,7 @@ index ed65de8..edfd402 100644
      int epdc_pending_damage_left;
      int epdc_pending_damage_top;
      int epdc_pending_damage_width;
-@@ -139,6 +144,16 @@ struct fb_context_t {
+@@ -139,6 +144,20 @@ struct fb_context_t {
      int epdc_update_policy;
      /* Whether the one full panel refresh after boot has been submitted. */
      bool epdc_boot_refresh_done;
@@ -82843,12 +83281,16 @@ index ed65de8..edfd402 100644
 +    int epdc_lut_dark;
 +    int epdc_lut_light;
 +    bool epdc_lut_valid;
++    int epdc_applied_dark;
++    int epdc_applied_light;
++    int epdc_applied_dither;
++    bool epdc_visual_state_valid;
 +    long long epdc_last_submit_ms;
 +    int epdc_last_post_page;
      /*
       * Framebuffer page the EPDC is scanning, or -1 when unknown. Only this
       * device instance pans the panel (HWC posts both its own canvas and
-@@ -273,6 +288,81 @@ static unsigned int decode_eink_flags(int policy)
+@@ -273,6 +292,81 @@ static unsigned int decode_eink_flags(int policy)
      return flags;
  }
  
@@ -82930,7 +83372,7 @@ index ed65de8..edfd402 100644
  static uint32_t next_epdc_update_marker()
  {
      uint32_t marker;
-@@ -533,8 +623,18 @@ static bool clip_epdc_region(epdc_region_t* region, int width, int height)
+@@ -533,8 +627,18 @@ static bool clip_epdc_region(epdc_region_t* region, int width, int height)
      return region->width > 0 && region->height > 0;
  }
  
@@ -82950,7 +83392,7 @@ index ed65de8..edfd402 100644
  {
      if (!ctx->epdc_pending_damage_valid) {
          ctx->epdc_pending_damage_left = damage.left;
-@@ -542,9 +642,13 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
+@@ -542,9 +646,13 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
          ctx->epdc_pending_damage_width = damage.width;
          ctx->epdc_pending_damage_height = damage.height;
          ctx->epdc_pending_damage_valid = true;
@@ -82964,7 +83406,7 @@ index ed65de8..edfd402 100644
      const int right = std::max(
              ctx->epdc_pending_damage_left + ctx->epdc_pending_damage_width,
              damage.left + damage.width);
-@@ -564,6 +668,7 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
+@@ -564,6 +672,7 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
  static void clear_pending_epdc_damage(fb_context_t* ctx)
  {
      ctx->epdc_pending_damage_valid = false;
@@ -82972,7 +83414,7 @@ index ed65de8..edfd402 100644
      ctx->epdc_pending_damage_left = 0;
      ctx->epdc_pending_damage_top = 0;
      ctx->epdc_pending_damage_width = 0;
-@@ -1152,13 +1257,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1152,13 +1261,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       */
      /* A logical first/full redraw is not a physical panel cleanup. */
      bool panel_cleanup = requested_full_refresh || boot_refresh ||
@@ -82989,7 +83431,7 @@ index ed65de8..edfd402 100644
              !sleep_request;
      const bool explicit_damage = ctx->epdc_damage_valid;
      const bool explicit_no_damage = ctx->epdc_damage_none;
-@@ -1196,8 +1302,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1196,8 +1306,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       * if this frame later fails so stale coordinates cannot leak into another
       * SurfaceFlinger frame.
       */
@@ -83000,7 +83442,7 @@ index ed65de8..edfd402 100644
  
      if (explicit_policy && (update_policy & EINK_POLICY_DISABLE) != 0) {
          // Do not advance the shadow: it represents the last frame submitted
-@@ -1214,7 +1322,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1214,7 +1326,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
      const bool pending_damage_before_post =
              ctx->epdc_pending_damage_valid;
      if (explicit_damage)
@@ -83009,7 +83451,38 @@ index ed65de8..edfd402 100644
  
      if (ctx->epdc_shadow_size != frame_size) {
          free(ctx->epdc_shadow);
-@@ -1245,7 +1353,12 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1231,6 +1343,30 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+             ALOGE("E70Q10_EPDC scan allocation failed size=%zu", frame_size);
+     }
+ 
++    int dark_enhance = 0;
++    int light_filter = 0;
++    int dither_mode = 0;
++    if (!sleep_request) {
++        char dark_str[PROPERTY_VALUE_MAX];
++        char light_str[PROPERTY_VALUE_MAX];
++        char dither_str[PROPERTY_VALUE_MAX];
++        property_get("sys.ridi.epd.dark_enhance", dark_str, "0");
++        property_get("sys.ridi.epd.light_filter", light_str, "0");
++        property_get("sys.ridi.epd.dither_mode", dither_str, "0");
++        dark_enhance = (int)strtol(dark_str, NULL, 10);
++        light_filter = (int)strtol(light_str, NULL, 10);
++        dither_mode = (int)strtol(dither_str, NULL, 10);
++        if (dark_enhance < 0) dark_enhance = 0;
++        if (dark_enhance > 5) dark_enhance = 5;
++        if (light_filter < 0) light_filter = 0;
++        if (light_filter > 5) light_filter = 5;
++        if (dither_mode < 0 || dither_mode > 3) dither_mode = 0;
++    }
++    const bool visual_changed = !sleep_request && ctx->epdc_visual_state_valid &&
++            (dark_enhance != ctx->epdc_applied_dark ||
++             light_filter != ctx->epdc_applied_light ||
++             dither_mode != ctx->epdc_applied_dither);
++
+     if (ctx->epdc_shadow_valid) {
+         const bool accumulated_damage_valid =
+                 ctx->epdc_pending_damage_valid;
+@@ -1245,7 +1381,12 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          const unsigned long accumulated_area =
                  (unsigned long)accumulated_damage.width *
                  accumulated_damage.height;
@@ -83023,14 +83496,48 @@ index ed65de8..edfd402 100644
                  accumulated_area * 100 >=
                  (unsigned long)width * height * EPDC_FULL_AREA_PERCENT;
  
-@@ -1411,7 +1524,58 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1260,7 +1401,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+         }
+ 
+         if (explicit_no_damage && !accumulated_damage_valid &&
+-                !panel_cleanup) {
++                !panel_cleanup && !visual_changed) {
+             return;
+         } else {
+             /*
+@@ -1367,7 +1508,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+                 clear_pending_epdc_damage(ctx);
+                 return;
+             }
+-            if (panel_cleanup ||
++            if (panel_cleanup || visual_changed ||
+                     (policy_full && policy_app && !explicit_no_damage)) {
+                 /* No damage metadata: execute the request on the full panel. */
+                 regions[0].left = 0;
+@@ -1402,6 +1543,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+         regions[0].height = height;
+     }
+ 
++    if (visual_changed && !panel_cleanup && !sleep_request) {
++        regions[0].left = 0;
++        regions[0].top = 0;
++        regions[0].width = width;
++        regions[0].height = height;
++        region_count = 1;
++    }
++
+     /*
+      * An application asking for FULL means "clean the whole panel", so honor it
+      * literally. The framework's system-default FULL is only logical metadata;
+@@ -1411,7 +1560,59 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          full_refresh = true;
      }
  
 -    /* A real cleanup is always one GC16 update over the entire glass. */
 +    if (panel_cleanup) {
 +        ctx->epdc_page_turn_count = 0;
-+    } else if (ctx->epdc_shadow_valid && !sleep_request && region_count > 0) {
++    } else if (ctx->epdc_shadow_valid && !sleep_request && !visual_changed &&
++            region_count > 0) {
 +        epdc_region_t dirty_span = {0, 0, 0, 0};
 +        unsigned long changed_pixels = 0;
 +        for (int i = 0; i < region_count; ++i) {
@@ -83057,7 +83564,7 @@ index ed65de8..edfd402 100644
 +        }
 +    }
 +
-+    if (!panel_cleanup && !sleep_request && !full_refresh &&
++    if (!panel_cleanup && !sleep_request && !full_refresh && !visual_changed &&
 +            ctx->epdc_shadow_valid && region_count > 0) {
 +        unsigned long changed_pixels = 0;
 +        for (int i = 0; i < region_count; ++i) {
@@ -83083,7 +83590,7 @@ index ed65de8..edfd402 100644
      if (panel_cleanup) {
          regions[0].left = 0;
          regions[0].top = 0;
-@@ -1421,7 +1585,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1421,7 +1622,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          /* A failed ioctl must leave the next post on the same cleanup path. */
          ctx->epdc_shadow_valid = false;
          full_refresh = true;
@@ -83091,7 +83598,7 @@ index ed65de8..edfd402 100644
      }
  
      /*
-@@ -1460,19 +1623,60 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1460,19 +1660,53 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       *   3. ordinary system-default redraws use AUTO, including framework FULL
       *      metadata that is not an explicit application cleanup.
       */
@@ -83109,6 +83616,8 @@ index ed65de8..edfd402 100644
 +    } else if (!sleep_request && active_mode >= 1 && active_mode <= 5 &&
 +            !(policy_full && policy_app)) {
 +        waveform = map_active_eink_waveform(active_mode);
++    } else if (visual_changed && !sleep_request) {
++        waveform = E70Q10_WAVEFORM_GL16;
      } else if (policy_app) {
          waveform = decode_eink_waveform(update_policy);
      } else {
@@ -83122,20 +83631,11 @@ index ed65de8..edfd402 100644
 +    unsigned int update_flags = explicit_policy ?
              decode_eink_flags(update_policy) : 0;
 +    if (!sleep_request) {
-+        char dark_str[PROPERTY_VALUE_MAX];
-+        char light_str[PROPERTY_VALUE_MAX];
-+        property_get("sys.ridi.epd.dark_enhance", dark_str, "0");
-+        property_get("sys.ridi.epd.light_filter", light_str, "0");
-+        const int dark_enhance = (int)strtol(dark_str, NULL, 10);
-+        const int light_filter = (int)strtol(light_str, NULL, 10);
 +        if (sync_eink_lut_if_needed(ctx, m->framebuffer->fd,
 +                dark_enhance, light_filter)) {
 +            update_flags |= EPDC_FLAG_USE_CMAP;
 +        }
 +        if (!panel_cleanup) {
-+            char dither_str[PROPERTY_VALUE_MAX];
-+            property_get("sys.ridi.epd.dither_mode", dither_str, "0");
-+            const int dither_mode = (int)strtol(dither_str, NULL, 10);
 +            if (dither_mode == 1) {
 +                update_flags = (update_flags & ~(EPDC_FLAG_USE_DITHERING_Y1 |
 +                        EPDC_FLAG_FORCE_MONOCHROME)) | EPDC_FLAG_USE_DITHERING_Y4;
@@ -83155,7 +83655,7 @@ index ed65de8..edfd402 100644
      struct mxcfb_e70q10_source_bounds source_bounds;
      memset(&source_bounds, 0, sizeof(source_bounds));
      source_bounds.fb_offset = m->info.yoffset * m->finfo.line_length;
-@@ -1501,7 +1705,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1501,7 +1735,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
                  // The strict sleep barrier owns tagged markers. A legacy WAIT here
                  // consumes the marker before that barrier can find it (ENOENT).
                  waveform, update_mode, (wait_for_complete && !sleep_request) ? 1 : 0,
@@ -83164,7 +83664,7 @@ index ed65de8..edfd402 100644
          if (update_result < 0) {
              all_submitted = false;
          } else if (marker != 0 && sleep_marker_count <
-@@ -1509,8 +1713,16 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1509,8 +1743,22 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
              sleep_markers[sleep_marker_count++] = marker;
          }
      }
@@ -83179,10 +83679,16 @@ index ed65de8..edfd402 100644
 +        ctx->epdc_pending_cleanup = false;
 +
 +    ctx->epdc_last_submit_ms = monotonic_millis();
++    if (!sleep_request) {
++        ctx->epdc_applied_dark = dark_enhance;
++        ctx->epdc_applied_light = light_filter;
++        ctx->epdc_applied_dither = dither_mode;
++        ctx->epdc_visual_state_valid = true;
++    }
  
      record_sleep_submit(ctx, update_policy, sleep_markers,
              sleep_marker_count);
-@@ -1669,6 +1881,38 @@ static int build_sleep_overlay_regions(const bool* dirty_tiles, int cols,
+@@ -1669,6 +1917,38 @@ static int build_sleep_overlay_regions(const bool* dirty_tiles, int cols,
      return region_count;
  }
  
@@ -83221,7 +83727,7 @@ index ed65de8..edfd402 100644
  static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
          const ridi_eink_sleep_overlay* overlay)
  {
-@@ -1821,6 +2065,19 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
+@@ -1821,6 +2101,19 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
          return 0;
      }
  
@@ -83241,7 +83747,7 @@ index ed65de8..edfd402 100644
      /* The framebuffer is write-combined: write only, never read back. */
      for (int source_y = overlay->alpha_top;
              source_y < overlay->alpha_bottom; ++source_y) {
-@@ -1945,6 +2202,16 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
+@@ -1945,6 +2238,16 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
      return 0;
  }
  
@@ -83258,7 +83764,7 @@ index ed65de8..edfd402 100644
  static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
  {
      if (private_handle_t::validate(buffer) < 0)
-@@ -1996,6 +2263,15 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -1996,6 +2299,15 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
      }
  
      {
@@ -83274,7 +83780,7 @@ index ed65de8..edfd402 100644
          m->info.activate = FB_ACTIVATE_VBL;
          m->info.xoffset = 0;
          m->info.yoffset = page * E70Q10_FB_HEIGHT;
-@@ -2012,6 +2288,18 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -2012,6 +2324,18 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
          if (ctx->epdc_display == true) {
              epdc_refresh(ctx, m,
                      reinterpret_cast<const unsigned char*>(hnd->base));
@@ -83293,7 +83799,7 @@ index ed65de8..edfd402 100644
          }
  
          m->currentBuffer = buffer;
-@@ -2264,6 +2552,15 @@ static int fb_close(struct hw_device_t *dev)
+@@ -2264,6 +2588,15 @@ static int fb_close(struct hw_device_t *dev)
  {
      fb_context_t* ctx = (fb_context_t*)dev;
      if (ctx) {
@@ -83309,7 +83815,7 @@ index ed65de8..edfd402 100644
          free(ctx->epdc_shadow);
          free(ctx->epdc_scan);
          pthread_mutex_destroy(&ctx->epdc_sleep_lock);
-@@ -2284,6 +2581,9 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -2284,6 +2617,9 @@ int fb_device_open(hw_module_t const* module, const char* name,
          /* Which page the panel scans is unknown until this instance pans it. */
          dev->epdc_scan_page = -1;
          dev->epdc_update_policy = -1;
@@ -83319,7 +83825,7 @@ index ed65de8..edfd402 100644
  
          /* initialize the procs */
          dev->device.common.tag = HARDWARE_DEVICE_TAG;
-@@ -2299,12 +2599,25 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -2299,12 +2635,25 @@ int fb_device_open(hw_module_t const* module, const char* name,
                  reinterpret_cast<void*>(fb_getEinkSleepSubmitSequence);
          dev->device.reserved_proc[2] =
                  reinterpret_cast<void*>(fb_submitEinkSleepOverlay);
