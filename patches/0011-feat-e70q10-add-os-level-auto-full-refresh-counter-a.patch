@@ -73796,10 +73796,10 @@ index 00000000..640a8eba
 +}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..c895bec3
+index 00000000..cee4d78e
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,2850 @@
+@@ -0,0 +1,2861 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -73885,13 +73885,13 @@ index 00000000..c895bec3
 +import java.util.concurrent.TimeUnit;
 +
 +/**
-+ * E-Ink Flagship Control Center top panel inspired by One UI 7/8 modular cards.
++ * Dedicated E-Ink Reader Control Center top panel inspired by flagship
++ * e-readers (ONYX BOOX / Crema / InnoSpaceOne).
 + *
-+ * Combines a crisp header with battery/power/settings/close controls, 2 hero dual pills
-+ * (Wi-Fi & E-Ink), a 4x2 circular quick-tile card (frontlight, rotation, CPU, bottom-bar
-+ * auto-hide, full refresh, RAM cleaner, capture, recents), an interactive pill brightness
-+ * slider card, and full Android notification management (view, expand, open, dismiss,
-+ * clear all) using unified auto-hide timing.
++ * Features a pure-white editorial E-Ink layout with generous 42dp header action
++ * targets (battery, sleep, settings, close), a 2x5 squircle quick-tile matrix,
++ * dual frontlight sliders (brightness + color temperature) with quick presets,
++ * unified auto-hide timeout, and full Android notification management.
 + */
 +public final class ReaderTopQuickBarController {
 +    public static final String ACTION_SHOW_TOP_BAR =
@@ -73946,40 +73946,41 @@ index 00000000..c895bec3
 +            "역방향 가로 (270°)",
 +            "자동 회전"
 +    };
++    private static final String[] PRESET_LABELS = {"끄기", "독서", "야간", "주간"};
++    private static final int[] PRESET_BRI_PCT = {0, 35, 15, 75};
++    private static final int[] PRESET_COL_PCT = {-1, 40, 75, 20};
 +    private static final int[] BRI_PCT_STEPS = {0, 20, 40, 60, 80, 100};
 +
-+    // One UI 7/8 E-Ink Monochrome Palette
-+    private static final int COLOR_PANEL_CANVAS = 0xFFEDEDED;
-+    private static final int COLOR_CARD_BG = 0xFFFFFFFF;
-+    private static final int COLOR_CARD_BORDER = 0xFFD6D6D6;
-+    private static final int COLOR_INACTIVE_CIRCLE = 0xFFF0F0F0;
-+    private static final int COLOR_INACTIVE_CIRCLE_BORDER = 0xFFD0D0D0;
-+    private static final int COLOR_ACTIVE_FILL = 0xFF111111;
++    // High-contrast Pure E-Ink Editorial Palette
++    private static final int COLOR_PANEL_BG = 0xFFFFFFFF;
++    private static final int COLOR_SUB_SURFACE = 0xFFFAFAFA;
++    private static final int COLOR_TILE_IDLE_BG = 0xFFF7F7F7;
++    private static final int COLOR_INK_BLACK = 0xFF111111;
++    private static final int COLOR_BORDER_STRONG = 0xFF222222;
++    private static final int COLOR_BORDER_SUBTLE = 0xFFCCCCCC;
++    private static final int COLOR_BORDER_STEP = 0xFFBBBBBB;
++    private static final int COLOR_DIVIDER = 0xFFDDDDDD;
 +    private static final int COLOR_PRIMARY_TEXT = 0xFF111111;
 +    private static final int COLOR_SECONDARY_TEXT = 0xFF444444;
-+    private static final int COLOR_MUTED_TEXT = 0xFF666666;
++    private static final int COLOR_MUTED_TEXT = 0xFF555555;
 +    private static final int COLOR_ACTIVE_SUBTEXT = 0xFFD4D4D4;
-+    private static final int COLOR_SUBTLE_CARD_BG = 0xFFF6F6F6;
-+    private static final int COLOR_SUBTLE_BORDER = 0xFFDDDDDD;
-+    private static final int COLOR_TRACK_BG = 0xFFE8E8E8;
-+    private static final int COLOR_TRACK_BORDER = 0xFFC8C8C8;
-+    private static final int COLOR_PRIMARY_BORDER = 0xFF222222;
 +
-+    // Vector Icon Types
++    // Crisp Canvas Vector Icon Types
 +    private static final int ICON_WIFI = 1;
 +    private static final int ICON_EINK = 2;
 +    private static final int ICON_SUN = 3;
-+    private static final int ICON_ROTATE = 4;
-+    private static final int ICON_CPU = 5;
-+    private static final int ICON_NAVBAR = 6;
-+    private static final int ICON_REFRESH = 7;
-+    private static final int ICON_RAM = 8;
-+    private static final int ICON_CAPTURE = 9;
-+    private static final int ICON_RECENTS = 10;
-+    private static final int ICON_BATTERY = 11;
-+    private static final int ICON_POWER = 12;
-+    private static final int ICON_SETTINGS = 13;
-+    private static final int ICON_CLOSE = 14;
++    private static final int ICON_WARMTH = 4;
++    private static final int ICON_ROTATE = 5;
++    private static final int ICON_CPU = 6;
++    private static final int ICON_NAVBAR = 7;
++    private static final int ICON_REFRESH = 8;
++    private static final int ICON_RAM = 9;
++    private static final int ICON_CAPTURE = 10;
++    private static final int ICON_RECENTS = 11;
++    private static final int ICON_BATTERY = 12;
++    private static final int ICON_POWER = 13;
++    private static final int ICON_SETTINGS = 14;
++    private static final int ICON_CLOSE = 15;
 +
 +    private final Context mContext;
 +    private final WindowManager mWindowManager;
@@ -74005,26 +74006,27 @@ index 00000000..c895bec3
 +    private VectorIconView mBatteryIcon;
 +    private TextView mBatteryLabel;
 +
-+    // Hero Dual Pill views
-+    private HeroPillView mHeroWifi;
-+    private HeroPillView mHeroEink;
++    // 2x5 Tile views
++    private EinkTileView mTileWifi;
++    private EinkTileView mTileEink;
++    private EinkTileView mTileLight;
++    private EinkTileView mTileRot;
++    private EinkTileView mTileCpu;
++    private EinkTileView mTileRefresh;
++    private EinkTileView mTileNavHide;
++    private EinkTileView mTileRam;
++    private EinkTileView mTileCapture;
++    private EinkTileView mTileRecents;
 +
-+    // 4x2 Circular Tile views
-+    private CircleTileView mTileLight;
-+    private CircleTileView mTileRot;
-+    private CircleTileView mTileCpu;
-+    private CircleTileView mTileNavHide;
-+    private CircleTileView mTileRefresh;
-+    private CircleTileView mTileRam;
-+    private CircleTileView mTileCapture;
-+    private CircleTileView mTileRecents;
++    // Frontlight panel views
++    private final TextView[] mPresetChips = new TextView[PRESET_LABELS.length];
++    private EinkSliderBar mBriSlider;
++    private TextView mBriPctLabel;
++    private LinearLayout mColorRow;
++    private EinkSliderBar mColorSlider;
++    private TextView mColPctLabel;
 +
-+    // Brightness Card views
-+    private PillBrightnessBar mBrightnessBar;
-+    private TextView mBriPctBadge;
-+    private TextView mBriColorBtn;
-+
-+    // Notification Card views
++    // Notification views
 +    private TextView mNotifHeaderLabel;
 +    private TextView mNotifClearAllBtn;
 +    private TextView mNotifEmptyView;
@@ -74220,53 +74222,51 @@ index 00000000..c895bec3
 +        final int p10 = dp(10);
 +        final int p12 = dp(12);
 +        final int p14 = dp(14);
-+        final int cardRadius = dp(18);
++        final int tileRadius = dp(10);
 +
 +        mPanelWrap = new ControlCenterRootView(mContext);
 +        mPanelWrap.setOrientation(LinearLayout.VERTICAL);
-+        mPanelWrap.setBackgroundColor(COLOR_PANEL_CANVAS);
++        mPanelWrap.setBackgroundColor(COLOR_PANEL_BG);
 +
 +        mPanelRoot = new LinearLayout(mContext);
 +        mPanelRoot.setOrientation(LinearLayout.VERTICAL);
-+        mPanelRoot.setBackgroundColor(COLOR_PANEL_CANVAS);
-+        mPanelRoot.setPadding(p14, p10, p14, p6);
++        mPanelRoot.setBackgroundColor(COLOR_PANEL_BG);
++        mPanelRoot.setPadding(p14, p10, p14, p4);
 +
-+        // 1. One UI Top Header Row: Clock + Date | Battery Pill + Power + Settings + Close
++        // 1. E-Ink Top Header Row: Clock + Date + Battery | [슬립] [설정] [닫기] (42dp targets)
 +        final LinearLayout header = new LinearLayout(mContext);
 +        header.setOrientation(LinearLayout.HORIZONTAL);
 +        header.setGravity(Gravity.CENTER_VERTICAL);
-+        header.setPadding(dp(2), p4, dp(2), p10);
++        header.setPadding(0, dp(2), 0, p10);
 +
-+        final LinearLayout clockGroup = new LinearLayout(mContext);
-+        clockGroup.setOrientation(LinearLayout.HORIZONTAL);
-+        clockGroup.setGravity(Gravity.CENTER_VERTICAL);
++        final LinearLayout leftGroup = new LinearLayout(mContext);
++        leftGroup.setOrientation(LinearLayout.HORIZONTAL);
++        leftGroup.setGravity(Gravity.CENTER_VERTICAL);
 +
 +        mClockView = new TextView(mContext);
 +        mClockView.setTextColor(COLOR_PRIMARY_TEXT);
-+        mClockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
++        mClockView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
 +        mClockView.setTypeface(Typeface.DEFAULT_BOLD);
-+        clockGroup.addView(mClockView);
++        leftGroup.addView(mClockView);
 +
 +        mDateView = new TextView(mContext);
-+        mDateView.setTextColor(COLOR_MUTED_TEXT);
-+        mDateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        mDateView.setTextColor(COLOR_SECONDARY_TEXT);
++        mDateView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
 +        mDateView.setTypeface(Typeface.DEFAULT_BOLD);
 +        final LinearLayout.LayoutParams dateLp = new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        dateLp.setMarginStart(p8);
-+        clockGroup.addView(mDateView, dateLp);
-+        header.addView(clockGroup, new LinearLayout.LayoutParams(
-+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++        dateLp.setMarginStart(p10);
++        leftGroup.addView(mDateView, dateLp);
 +
-+        // Battery Pill Chip
-+        final LinearLayout batteryChip = new LinearLayout(mContext);
-+        batteryChip.setOrientation(LinearLayout.HORIZONTAL);
-+        batteryChip.setGravity(Gravity.CENTER_VERTICAL);
-+        batteryChip.setPadding(p10, p4, p10, p4);
-+        batteryChip.setMinimumHeight(dp(32));
-+        batteryChip.setBackground(makePillDrawable(
-+                COLOR_CARD_BG, COLOR_CARD_BORDER, stroke1dp()));
-+        batteryChip.setOnClickListener(v -> {
++        // Battery Readout Button (42dp tall E-Ink target)
++        final LinearLayout batteryBtn = new LinearLayout(mContext);
++        batteryBtn.setOrientation(LinearLayout.HORIZONTAL);
++        batteryBtn.setGravity(Gravity.CENTER_VERTICAL);
++        batteryBtn.setMinimumHeight(dp(42));
++        batteryBtn.setPadding(p12, p6, p12, p6);
++        batteryBtn.setBackground(makeBoxDrawable(
++                COLOR_TILE_IDLE_BG, tileRadius, COLOR_BORDER_SUBTLE, stroke1dp()));
++        batteryBtn.setOnClickListener(v -> {
 +            dismissImmediate();
 +            showBatteryDialog();
 +        });
@@ -74274,26 +74274,32 @@ index 00000000..c895bec3
 +        mBatteryIcon = new VectorIconView(mContext, ICON_BATTERY);
 +        mBatteryIcon.setTint(COLOR_PRIMARY_TEXT);
 +        final LinearLayout.LayoutParams batIconLp = new LinearLayout.LayoutParams(
-+                dp(16), dp(14));
-+        batIconLp.setMarginEnd(dp(5));
-+        batteryChip.addView(mBatteryIcon, batIconLp);
++                dp(20), dp(16));
++        batIconLp.setMarginEnd(p6);
++        batteryBtn.addView(mBatteryIcon, batIconLp);
 +
 +        mBatteryLabel = new TextView(mContext);
 +        mBatteryLabel.setTextColor(COLOR_PRIMARY_TEXT);
-+        mBatteryLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        mBatteryLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
 +        mBatteryLabel.setTypeface(Typeface.DEFAULT_BOLD);
-+        batteryChip.addView(mBatteryLabel);
-+        header.addView(batteryChip, marginEndParams(p6));
++        batteryBtn.addView(mBatteryLabel);
 +
-+        // Power / Sleep Icon Button
-+        final View powerBtn = makeCircleIconButton(ICON_POWER, false, v -> {
++        final LinearLayout.LayoutParams batBtnLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        batBtnLp.setMarginStart(p12);
++        leftGroup.addView(batteryBtn, batBtnLp);
++
++        header.addView(leftGroup, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
++
++        // Large 42dp Header Action Buttons: [슬립] [설정] [닫기]
++        final View sleepBtn = makeHeaderActionButton(ICON_POWER, "슬립", false, v -> {
 +            dismissImmediate();
 +            sendSettingsQuickAction(ACTION_SLEEP_NOW, null, -1);
 +        }, null);
-+        header.addView(powerBtn, marginEndParams(p6));
++        header.addView(sleepBtn, marginEndParams(p8));
 +
-+        // Settings Icon Button (tap: Android Settings, long-press: Quick Panel Settings)
-+        final View settingsBtn = makeCircleIconButton(ICON_SETTINGS, false, v -> {
++        final View settingsBtn = makeHeaderActionButton(ICON_SETTINGS, "설정", false, v -> {
 +            dismissImmediate();
 +            launchIntent(new Intent(Settings.ACTION_SETTINGS));
 +        }, v -> {
@@ -74302,20 +74308,27 @@ index 00000000..c895bec3
 +                    "com.android.systemui.ridi.ReaderQuickPanelActivity");
 +            return true;
 +        });
-+        header.addView(settingsBtn, marginEndParams(p6));
++        header.addView(settingsBtn, marginEndParams(p8));
 +
-+        // Close Icon Button
-+        final View closeBtn = makeCircleIconButton(ICON_CLOSE, true,
++        final View closeBtn = makeHeaderActionButton(ICON_CLOSE, "닫기", true,
 +                v -> dismissImmediate(), null);
 +        header.addView(closeBtn);
 +        mPanelRoot.addView(header);
 +
-+        // 2. Hero Dual Pill Row (Wi-Fi + E-Ink)
-+        final LinearLayout heroRow = new LinearLayout(mContext);
-+        heroRow.setOrientation(LinearLayout.HORIZONTAL);
-+        heroRow.setPadding(0, 0, 0, p10);
++        // Header hairline divider
++        final View headerDivider = new View(mContext);
++        headerDivider.setBackgroundColor(COLOR_DIVIDER);
++        final LinearLayout.LayoutParams hdLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, stroke1dp());
++        hdLp.bottomMargin = p10;
++        mPanelRoot.addView(headerDivider, hdLp);
 +
-+        mHeroWifi = makeHeroPill("Wi-Fi", ICON_WIFI, cardRadius, v -> {
++        // 2. 2x5 Dedicated E-Ink Quick-Tile Grid (BOOX / Crema Matrix)
++        final LinearLayout gridRow1 = new LinearLayout(mContext);
++        gridRow1.setOrientation(LinearLayout.HORIZONTAL);
++        gridRow1.setPadding(0, 0, 0, p8);
++
++        mTileWifi = makeEinkTile("Wi-Fi", ICON_WIFI, v -> {
 +            toggleWifi();
 +            rescheduleAutoHide();
 +        }, v -> {
@@ -74323,9 +74336,9 @@ index 00000000..c895bec3
 +            launchIntent(new Intent(Settings.ACTION_WIFI_SETTINGS));
 +            return true;
 +        });
-+        heroRow.addView(mHeroWifi.root, weightedHeroParams(p10));
++        gridRow1.addView(mTileWifi.root, weightedParams(p8));
 +
-+        mHeroEink = makeHeroPill("E-Ink", ICON_EINK, cardRadius, v -> {
++        mTileEink = makeEinkTile("E-Ink", ICON_EINK, v -> {
 +            dismissImmediate();
 +            showEinkCenter();
 +        }, v -> {
@@ -74333,25 +74346,9 @@ index 00000000..c895bec3
 +            sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
 +            return true;
 +        });
-+        heroRow.addView(mHeroEink.root, weightedHeroParams(0));
-+        mPanelRoot.addView(heroRow);
++        gridRow1.addView(mTileEink.root, weightedParams(p8));
 +
-+        // 3. 4x2 Circular Quick-Tile Card
-+        final LinearLayout gridCard = new LinearLayout(mContext);
-+        gridCard.setOrientation(LinearLayout.VERTICAL);
-+        gridCard.setPadding(p10, p12, p10, p12);
-+        gridCard.setBackground(makeBoxDrawable(
-+                COLOR_CARD_BG, cardRadius, COLOR_CARD_BORDER, stroke1dp()));
-+        final LinearLayout.LayoutParams gridCardLp = new LinearLayout.LayoutParams(
-+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        gridCardLp.bottomMargin = p10;
-+
-+        // Grid Row 1: 조명 | 화면 회전 | CPU | 하단바
-+        final LinearLayout gridRow1 = new LinearLayout(mContext);
-+        gridRow1.setOrientation(LinearLayout.HORIZONTAL);
-+        gridRow1.setPadding(0, 0, 0, p10);
-+
-+        mTileLight = makeCircleTile("조명", ICON_SUN, v -> {
++        mTileLight = makeEinkTile("조명", ICON_SUN, v -> {
 +            final ReaderFrontlightController.State s =
 +                    ReaderFrontlightController.toggle(mContext);
 +            if (s.success) {
@@ -74367,9 +74364,9 @@ index 00000000..c895bec3
 +            showFrontlightOverlay(false);
 +            return true;
 +        });
-+        gridRow1.addView(mTileLight.root, weightedParams(p4));
++        gridRow1.addView(mTileLight.root, weightedParams(p8));
 +
-+        mTileRot = makeCircleTile("화면 회전", ICON_ROTATE, v -> {
++        mTileRot = makeEinkTile("화면 회전", ICON_ROTATE, v -> {
 +            cycleRotation();
 +            rescheduleAutoHide();
 +        }, v -> {
@@ -74377,9 +74374,9 @@ index 00000000..c895bec3
 +            showRotationDialog();
 +            return true;
 +        });
-+        gridRow1.addView(mTileRot.root, weightedParams(p4));
++        gridRow1.addView(mTileRot.root, weightedParams(p8));
 +
-+        mTileCpu = makeCircleTile("CPU", ICON_CPU, v -> {
++        mTileCpu = makeEinkTile("CPU", ICON_CPU, v -> {
 +            cycleCpuProfile();
 +            rescheduleAutoHide();
 +        }, v -> {
@@ -74387,30 +74384,30 @@ index 00000000..c895bec3
 +            showCpuProfileDialog();
 +            return true;
 +        });
-+        gridRow1.addView(mTileCpu.root, weightedParams(p4));
++        gridRow1.addView(mTileCpu.root, weightedParams(0));
++        mPanelRoot.addView(gridRow1);
 +
-+        mTileNavHide = makeCircleTile("하단바", ICON_NAVBAR, v -> {
++        final LinearLayout gridRow2 = new LinearLayout(mContext);
++        gridRow2.setOrientation(LinearLayout.HORIZONTAL);
++        gridRow2.setPadding(0, 0, 0, p10);
++
++        mTileRefresh = makeEinkTile("새로고침", ICON_REFRESH, v -> {
++            dismissImmediate();
++            sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
++        }, null);
++        mTileRefresh.value.setText("GC16");
++        styleEinkTile(mTileRefresh, false);
++        gridRow2.addView(mTileRefresh.root, weightedParams(p8));
++
++        mTileNavHide = makeEinkTile("하단바", ICON_NAVBAR, v -> {
 +            mNavAutoHide = !mNavAutoHide;
 +            sendSettingsQuickAction(ACTION_TOGGLE_NAV_AUTO_HIDE, null, -1);
 +            refreshTilesAndBrightnessUi();
 +            rescheduleAutoHide();
 +        }, null);
-+        gridRow1.addView(mTileNavHide.root, weightedParams(0));
-+        gridCard.addView(gridRow1);
++        gridRow2.addView(mTileNavHide.root, weightedParams(p8));
 +
-+        // Grid Row 2: 새로고침 | RAM 정리 | 화면 캡처 | 최근 앱
-+        final LinearLayout gridRow2 = new LinearLayout(mContext);
-+        gridRow2.setOrientation(LinearLayout.HORIZONTAL);
-+
-+        mTileRefresh = makeCircleTile("새로고침", ICON_REFRESH, v -> {
-+            dismissImmediate();
-+            sendSettingsQuickAction(ACTION_FULL_REFRESH, null, -1);
-+        }, null);
-+        mTileRefresh.value.setText("GC16");
-+        styleCircleTile(mTileRefresh, false);
-+        gridRow2.addView(mTileRefresh.root, weightedParams(p4));
-+
-+        mTileRam = makeCircleTile("RAM 정리", ICON_RAM, v -> {
++        mTileRam = makeEinkTile("RAM 정리", ICON_RAM, v -> {
 +            cleanBackgroundMemory();
 +            rescheduleAutoHide();
 +        }, v -> {
@@ -74418,127 +74415,146 @@ index 00000000..c895bec3
 +            launchRunningApps();
 +            return true;
 +        });
-+        gridRow2.addView(mTileRam.root, weightedParams(p4));
++        gridRow2.addView(mTileRam.root, weightedParams(p8));
 +
-+        mTileCapture = makeCircleTile("화면 캡처", ICON_CAPTURE, v -> {
++        mTileCapture = makeEinkTile("화면 캡처", ICON_CAPTURE, v -> {
 +            dismissImmediate();
 +            mHandler.postDelayed(this::takeScreenshot, 240L);
 +        }, null);
 +        mTileCapture.value.setText("스크린샷");
-+        styleCircleTile(mTileCapture, false);
-+        gridRow2.addView(mTileCapture.root, weightedParams(p4));
++        styleEinkTile(mTileCapture, false);
++        gridRow2.addView(mTileCapture.root, weightedParams(p8));
 +
-+        mTileRecents = makeCircleTile("최근 앱", ICON_RECENTS, v -> {
++        mTileRecents = makeEinkTile("최근 앱", ICON_RECENTS, v -> {
 +            dismissImmediate();
 +            launchRunningApps();
 +        }, null);
 +        mTileRecents.value.setText("앱 전환");
-+        styleCircleTile(mTileRecents, false);
++        styleEinkTile(mTileRecents, false);
 +        gridRow2.addView(mTileRecents.root, weightedParams(0));
-+        gridCard.addView(gridRow2);
++        mPanelRoot.addView(gridRow2);
 +
-+        mPanelRoot.addView(gridCard, gridCardLp);
++        // 3. Dedicated Frontlight Control Box (Brightness + Color Temp + Quick Presets)
++        final LinearLayout frontlightBox = new LinearLayout(mContext);
++        frontlightBox.setOrientation(LinearLayout.VERTICAL);
++        frontlightBox.setPadding(p12, p10, p12, p12);
++        frontlightBox.setBackground(makeBoxDrawable(
++                COLOR_SUB_SURFACE, tileRadius, COLOR_BORDER_SUBTLE, stroke1dp()));
 +
-+        // 4. Thick Pill Brightness Slider Card
-+        final LinearLayout briCard = new LinearLayout(mContext);
-+        briCard.setOrientation(LinearLayout.VERTICAL);
-+        briCard.setPadding(p12, p10, p12, p10);
-+        briCard.setBackground(makeBoxDrawable(
-+                COLOR_CARD_BG, cardRadius, COLOR_CARD_BORDER, stroke1dp()));
-+        final LinearLayout.LayoutParams briCardLp = new LinearLayout.LayoutParams(
-+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        briCardLp.bottomMargin = p10;
++        // Box top bar: Title | [끄기] [독서] [야간] [주간] | [상세 ▸]
++        final LinearLayout flHeader = new LinearLayout(mContext);
++        flHeader.setOrientation(LinearLayout.HORIZONTAL);
++        flHeader.setGravity(Gravity.CENTER_VERTICAL);
++        flHeader.setPadding(0, 0, 0, p10);
 +
-+        // Top mini label row inside Brightness Card
-+        final LinearLayout briHeaderRow = new LinearLayout(mContext);
-+        briHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
-+        briHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-+        briHeaderRow.setPadding(dp(2), 0, 0, p8);
++        final TextView flTitle = new TextView(mContext);
++        flTitle.setText("프론트라이트");
++        flTitle.setTextColor(COLOR_PRIMARY_TEXT);
++        flTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
++        flTitle.setTypeface(Typeface.DEFAULT_BOLD);
++        flHeader.addView(flTitle, new LinearLayout.LayoutParams(
++                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +
-+        final VectorIconView briHdrIcon = new VectorIconView(mContext, ICON_SUN);
-+        briHdrIcon.setTint(COLOR_PRIMARY_TEXT);
-+        final LinearLayout.LayoutParams briHdrIconLp = new LinearLayout.LayoutParams(
-+                dp(15), dp(15));
-+        briHdrIconLp.setMarginEnd(p6);
-+        briHeaderRow.addView(briHdrIcon, briHdrIconLp);
++        for (int i = 0; i < PRESET_LABELS.length; i++) {
++            final int pIdx = i;
++            final TextView chip = makePresetChip(PRESET_LABELS[i], v -> {
++                applyFrontlightPreset(pIdx);
++                rescheduleAutoHide();
++            });
++            mPresetChips[i] = chip;
++            flHeader.addView(chip, marginEndParams(p6));
++        }
 +
-+        final TextView briTitle = new TextView(mContext);
-+        briTitle.setText("프론트라이트");
-+        briTitle.setTextColor(COLOR_PRIMARY_TEXT);
-+        briTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-+        briTitle.setTypeface(Typeface.DEFAULT_BOLD);
-+        briHeaderRow.addView(briTitle);
-+
-+        mBriPctBadge = new TextView(mContext);
-+        mBriPctBadge.setTextColor(COLOR_SECONDARY_TEXT);
-+        mBriPctBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-+        mBriPctBadge.setTypeface(Typeface.DEFAULT_BOLD);
-+        final LinearLayout.LayoutParams pctLp = new LinearLayout.LayoutParams(
-+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-+        pctLp.setMarginStart(p8);
-+        briHeaderRow.addView(mBriPctBadge, pctLp);
-+
-+        mBriColorBtn = new TextView(mContext);
-+        mBriColorBtn.setText("색온도 ▸");
-+        mBriColorBtn.setTextColor(COLOR_PRIMARY_TEXT);
-+        mBriColorBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-+        mBriColorBtn.setTypeface(Typeface.DEFAULT_BOLD);
-+        mBriColorBtn.setGravity(Gravity.CENTER);
-+        mBriColorBtn.setPadding(p10, dp(3), p10, dp(3));
-+        mBriColorBtn.setMinimumHeight(dp(26));
-+        mBriColorBtn.setBackground(makePillDrawable(
-+                COLOR_INACTIVE_CIRCLE, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
-+        mBriColorBtn.setOnClickListener(v -> {
++        final TextView detailChip = makePresetChip("상세 ▸", v -> {
 +            dismissImmediate();
 +            showFrontlightOverlay(false);
 +        });
-+        briHeaderRow.addView(mBriColorBtn);
-+        briCard.addView(briHeaderRow);
++        flHeader.addView(detailChip);
++        frontlightBox.addView(flHeader);
 +
-+        // Main Interactive Pill Row: [-] [ Thick Pill Slider ] [+]
-+        final LinearLayout briSliderRow = new LinearLayout(mContext);
-+        briSliderRow.setOrientation(LinearLayout.HORIZONTAL);
-+        briSliderRow.setGravity(Gravity.CENTER_VERTICAL);
++        // Row A: Brightness Slider
++        final LinearLayout briRow = new LinearLayout(mContext);
++        briRow.setOrientation(LinearLayout.HORIZONTAL);
++        briRow.setGravity(Gravity.CENTER_VERTICAL);
 +
-+        final TextView bMinus = makeCircleStepButton("-", v -> {
++        briRow.addView(makeSliderSideLabel(ICON_SUN, "밝기"));
++
++        briRow.addView(makeSquareStepButton("-", v -> {
 +            final int step = Math.max(1, mMaxBrightness / 20);
 +            applyBrightness(Math.max(0, mBrightness - step));
 +            rescheduleAutoHide();
++        }), marginEndParams(p8));
++
++        mBriSlider = new EinkSliderBar(mContext, (target, commit) -> {
++            applyBrightnessInternal(target, commit);
++            rescheduleAutoHide();
 +        });
-+        briSliderRow.addView(bMinus, marginEndParams(p8));
-+
-+        mBrightnessBar = new PillBrightnessBar(mContext);
-+        final LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(
++        final LinearLayout.LayoutParams sliderLp = new LinearLayout.LayoutParams(
 +                0, dp(34), 1f);
-+        barLp.setMarginEnd(p8);
-+        briSliderRow.addView(mBrightnessBar, barLp);
++        sliderLp.setMarginEnd(p8);
++        briRow.addView(mBriSlider, sliderLp);
 +
-+        final TextView bPlus = makeCircleStepButton("+", v -> {
++        briRow.addView(makeSquareStepButton("+", v -> {
 +            final int step = Math.max(1, mMaxBrightness / 20);
 +            applyBrightness(Math.min(mMaxBrightness, mBrightness + step));
 +            rescheduleAutoHide();
++        }));
++
++        mBriPctLabel = makeSliderValueLabel();
++        briRow.addView(mBriPctLabel);
++        frontlightBox.addView(briRow);
++
++        // Row B: Color Temperature Slider (visible when hardware supports CTM)
++        mColorRow = new LinearLayout(mContext);
++        mColorRow.setOrientation(LinearLayout.HORIZONTAL);
++        mColorRow.setGravity(Gravity.CENTER_VERTICAL);
++        mColorRow.setPadding(0, p8, 0, 0);
++
++        mColorRow.addView(makeSliderSideLabel(ICON_WARMTH, "색온도"));
++
++        mColorRow.addView(makeSquareStepButton("-", v -> {
++            applyColor(Math.max(0, mColor - 1));
++            rescheduleAutoHide();
++        }), marginEndParams(p8));
++
++        mColorSlider = new EinkSliderBar(mContext, (target, commit) -> {
++            applyColorInternal(target, commit);
++            rescheduleAutoHide();
 +        });
-+        briSliderRow.addView(bPlus);
-+        briCard.addView(briSliderRow);
++        final LinearLayout.LayoutParams colSliderLp = new LinearLayout.LayoutParams(
++                0, dp(34), 1f);
++        colSliderLp.setMarginEnd(p8);
++        mColorRow.addView(mColorSlider, colSliderLp);
 +
-+        mPanelRoot.addView(briCard, briCardLp);
++        mColorRow.addView(makeSquareStepButton("+", v -> {
++            applyColor(Math.min(mMaxColor, mColor + 1));
++            rescheduleAutoHide();
++        }));
 +
-+        // 5. Modular Notifications Card
-+        final LinearLayout notifCard = new LinearLayout(mContext);
-+        notifCard.setOrientation(LinearLayout.VERTICAL);
-+        notifCard.setPadding(p12, p10, p12, p10);
-+        notifCard.setBackground(makeBoxDrawable(
-+                COLOR_CARD_BG, cardRadius, COLOR_CARD_BORDER, stroke1dp()));
++        mColPctLabel = makeSliderValueLabel();
++        mColorRow.addView(mColPctLabel);
++        frontlightBox.addView(mColorRow);
++
++        mPanelRoot.addView(frontlightBox);
++
++        // 4. Clean Editorial Notifications Section
++        final View notifDivider = new View(mContext);
++        notifDivider.setBackgroundColor(COLOR_DIVIDER);
++        final LinearLayout.LayoutParams ndLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, stroke1dp());
++        ndLp.topMargin = p10;
++        ndLp.bottomMargin = p8;
++        mPanelRoot.addView(notifDivider, ndLp);
 +
 +        final LinearLayout notifHeader = new LinearLayout(mContext);
 +        notifHeader.setOrientation(LinearLayout.HORIZONTAL);
 +        notifHeader.setGravity(Gravity.CENTER_VERTICAL);
-+        notifHeader.setPadding(dp(2), 0, 0, p6);
++        notifHeader.setPadding(0, 0, 0, p6);
 +
 +        mNotifHeaderLabel = new TextView(mContext);
 +        mNotifHeaderLabel.setText("알림");
 +        mNotifHeaderLabel.setTextColor(COLOR_PRIMARY_TEXT);
-+        mNotifHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        mNotifHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
 +        mNotifHeaderLabel.setTypeface(Typeface.DEFAULT_BOLD);
 +        notifHeader.addView(mNotifHeaderLabel, new LinearLayout.LayoutParams(
 +                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -74546,13 +74562,13 @@ index 00000000..c895bec3
 +        mNotifClearAllBtn = new TextView(mContext);
 +        mNotifClearAllBtn.setText("모두 지우기");
 +        mNotifClearAllBtn.setTextColor(COLOR_PRIMARY_TEXT);
-+        mNotifClearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        mNotifClearAllBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
 +        mNotifClearAllBtn.setTypeface(Typeface.DEFAULT_BOLD);
 +        mNotifClearAllBtn.setGravity(Gravity.CENTER);
-+        mNotifClearAllBtn.setPadding(p10, dp(3), p10, dp(3));
-+        mNotifClearAllBtn.setMinimumHeight(dp(26));
-+        mNotifClearAllBtn.setBackground(makePillDrawable(
-+                COLOR_INACTIVE_CIRCLE, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
++        mNotifClearAllBtn.setMinHeight(dp(34));
++        mNotifClearAllBtn.setPadding(p12, p4, p12, p4);
++        mNotifClearAllBtn.setBackground(makeBoxDrawable(
++                COLOR_TILE_IDLE_BG, dp(8), COLOR_BORDER_STEP, stroke1dp()));
 +        mNotifClearAllBtn.setOnClickListener(v -> {
 +            if (mStatusBar != null) {
 +                mStatusBar.clearAllReaderNotifications();
@@ -74567,7 +74583,7 @@ index 00000000..c895bec3
 +            rescheduleAutoHide();
 +        });
 +        notifHeader.addView(mNotifClearAllBtn);
-+        notifCard.addView(notifHeader);
++        mPanelRoot.addView(notifHeader);
 +
 +        mNotifEmptyView = new TextView(mContext);
 +        mNotifEmptyView.setText("새로운 알림이 없습니다");
@@ -74576,8 +74592,8 @@ index 00000000..c895bec3
 +        mNotifEmptyView.setGravity(Gravity.CENTER);
 +        mNotifEmptyView.setPadding(p8, p12, p8, p12);
 +        mNotifEmptyView.setBackground(makeBoxDrawable(
-+                COLOR_SUBTLE_CARD_BG, dp(12), COLOR_SUBTLE_BORDER, stroke1dp()));
-+        notifCard.addView(mNotifEmptyView);
++                COLOR_SUB_SURFACE, dp(8), COLOR_BORDER_SUBTLE, stroke1dp()));
++        mPanelRoot.addView(mNotifEmptyView);
 +
 +        mNotifScroll = new MaxHeightScrollView(mContext, dp(220));
 +        mNotifScroll.setVerticalScrollBarEnabled(true);
@@ -74585,31 +74601,29 @@ index 00000000..c895bec3
 +        mNotifList.setOrientation(LinearLayout.VERTICAL);
 +        mNotifScroll.addView(mNotifList, new ViewGroup.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-+        notifCard.addView(mNotifScroll, new LinearLayout.LayoutParams(
++        mPanelRoot.addView(mNotifScroll, new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +
-+        mPanelRoot.addView(notifCard, new LinearLayout.LayoutParams(
-+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-+
-+        // 6. Signature Bottom Gesture Handle Bar (tap to close)
++        // Bottom tap-to-close handle strip
 +        final LinearLayout handleWrap = new LinearLayout(mContext);
 +        handleWrap.setGravity(Gravity.CENTER);
-+        handleWrap.setPadding(0, p8, 0, dp(2));
++        handleWrap.setMinimumHeight(dp(22));
++        handleWrap.setPadding(0, p6, 0, p4);
 +        handleWrap.setOnClickListener(v -> dismissImmediate());
 +
-+        final View handlePill = new View(mContext);
++        final View handleBar = new View(mContext);
 +        final GradientDrawable handleBg = new GradientDrawable();
 +        handleBg.setColor(0xFF444444);
 +        handleBg.setCornerRadius(dp(2));
-+        handlePill.setBackground(handleBg);
-+        handleWrap.addView(handlePill, new LinearLayout.LayoutParams(dp(44), dp(4)));
++        handleBar.setBackground(handleBg);
++        handleWrap.addView(handleBar, new LinearLayout.LayoutParams(dp(52), dp(4)));
 +        mPanelRoot.addView(handleWrap);
 +
 +        mPanelWrap.addView(mPanelRoot, new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 +
 +        final View bottomHairline = new View(mContext);
-+        bottomHairline.setBackgroundColor(COLOR_PRIMARY_TEXT);
++        bottomHairline.setBackgroundColor(COLOR_INK_BLACK);
 +        mPanelWrap.addView(bottomHairline, new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, dp(2))));
 +    }
@@ -74706,8 +74720,8 @@ index 00000000..c895bec3
 +        mCpuProfile = clamp(cpu, 0, 2);
 +
 +        mActiveEinkMode = clamp(SystemProperties.getInt(PROP_ACTIVE_MODE, 0), 0, 5);
-+        mDarkEnhance = clamp(SystemProperties.getInt(PROP_DARK_ENHANCE, 0), 0, 3);
-+        mLightFilter = clamp(SystemProperties.getInt(PROP_LIGHT_FILTER, 0), 0, 3);
++        mDarkEnhance = clamp(SystemProperties.getInt(PROP_DARK_ENHANCE, 0), 0, 5);
++        mLightFilter = clamp(SystemProperties.getInt(PROP_LIGHT_FILTER, 0), 0, 5);
 +
 +        mAutoRotate = Settings.System.getIntForUser(
 +                cr, Settings.System.ACCELEROMETER_ROTATION, 0, UserHandle.USER_CURRENT) != 0;
@@ -74816,17 +74830,18 @@ index 00000000..c895bec3
 +
 +    private void refreshTilesAndBrightnessUiInternal() {
 +        final int bPct = Math.round(mBrightness * 100f / Math.max(1, mMaxBrightness));
++        final int cPct = mMaxColor > 0 ? Math.round(mColor * 100f / mMaxColor) : 0;
 +        final boolean einkFilterActive = mDarkEnhance > 0 || mLightFilter > 0;
 +
-+        // Hero Dual Pills
-+        if (mHeroWifi != null) {
++        // 2x5 Tiles
++        if (mTileWifi != null) {
 +            final String wifiSub = mWifiEnabled
 +                    ? (!TextUtils.isEmpty(mWifiSsid) ? mWifiSsid : "켜짐")
 +                    : "꺼짐";
-+            mHeroWifi.value.setText(wifiSub);
-+            styleHeroPill(mHeroWifi, mWifiEnabled);
++            mTileWifi.value.setText(wifiSub);
++            styleEinkTile(mTileWifi, mWifiEnabled);
 +        }
-+        if (mHeroEink != null) {
++        if (mTileEink != null) {
 +            final String modeLabel = ACTIVE_MODE_SHORT[clamp(mActiveEinkMode, 0, 5)];
 +            final StringBuilder sub = new StringBuilder(modeLabel);
 +            if (mDarkEnhance > 0) {
@@ -74834,44 +74849,63 @@ index 00000000..c895bec3
 +            } else if (mLightFilter > 0) {
 +                sub.append(" · 필터 ").append(mLightFilter);
 +            }
-+            mHeroEink.value.setText(sub.toString());
-+            styleHeroPill(mHeroEink, mActiveEinkMode != 0 || einkFilterActive);
++            mTileEink.value.setText(sub.toString());
++            styleEinkTile(mTileEink, mActiveEinkMode != 0 || einkFilterActive);
 +        }
-+
-+        // 4x2 Circular Tiles
 +        if (mTileLight != null) {
 +            mTileLight.value.setText(mBrightness <= 0 ? "꺼짐" : (bPct + "%"));
-+            styleCircleTile(mTileLight, mBrightness > 0);
++            styleEinkTile(mTileLight, mBrightness > 0);
 +        }
 +        if (mTileRot != null) {
 +            final boolean isLand = !mAutoRotate
 +                    && (mUserRotation == Surface.ROTATION_90
 +                            || mUserRotation == Surface.ROTATION_270);
 +            mTileRot.value.setText(mAutoRotate ? "자동" : (isLand ? "가로" : "세로"));
-+            styleCircleTile(mTileRot, mAutoRotate || isLand);
++            styleEinkTile(mTileRot, mAutoRotate || isLand);
 +        }
 +        if (mTileCpu != null) {
 +            mTileCpu.value.setText(CPU_PROFILE_SHORT[clamp(mCpuProfile, 0, 2)]);
-+            styleCircleTile(mTileCpu, mCpuProfile != 1);
++            styleEinkTile(mTileCpu, mCpuProfile != 1);
 +        }
 +        if (mTileNavHide != null) {
 +            mTileNavHide.value.setText(mNavAutoHide ? "숨김" : "고정");
-+            styleCircleTile(mTileNavHide, mNavAutoHide);
++            styleEinkTile(mTileNavHide, mNavAutoHide);
 +        }
 +        if (mTileRam != null) {
 +            mTileRam.value.setText(mRamText);
-+            styleCircleTile(mTileRam, false);
++            styleEinkTile(mTileRam, false);
 +        }
 +
-+        // Brightness Pill Card
-+        if (mBriPctBadge != null) {
-+            mBriPctBadge.setText(mBrightness <= 0 ? "꺼짐" : (bPct + "%"));
++        // Frontlight Preset Chips
++        for (int i = 0; i < mPresetChips.length; i++) {
++            final boolean matched;
++            if (PRESET_BRI_PCT[i] == 0) {
++                matched = mBrightness <= 0;
++            } else {
++                matched = mBrightness > 0
++                        && Math.abs(bPct - PRESET_BRI_PCT[i]) <= 5
++                        && (mMaxColor <= 0 || Math.abs(cPct - PRESET_COL_PCT[i]) <= 12);
++            }
++            stylePresetChip(mPresetChips[i], matched);
 +        }
-+        if (mBrightnessBar != null) {
-+            mBrightnessBar.setProgress(mBrightness, mMaxBrightness);
++
++        // Brightness & Color Temperature Sliders
++        if (mBriSlider != null) {
++            mBriSlider.setProgress(mBrightness, mMaxBrightness);
 +        }
-+        if (mBriColorBtn != null) {
-+            mBriColorBtn.setVisibility(mMaxColor > 0 ? View.VISIBLE : View.GONE);
++        if (mBriPctLabel != null) {
++            mBriPctLabel.setText(mBrightness <= 0 ? "꺼짐" : (bPct + "%"));
++        }
++        if (mColorRow != null) {
++            mColorRow.setVisibility(mMaxColor > 0 ? View.VISIBLE : View.GONE);
++        }
++        if (mMaxColor > 0) {
++            if (mColorSlider != null) {
++                mColorSlider.setProgress(mColor, mMaxColor);
++            }
++            if (mColPctLabel != null) {
++                mColPctLabel.setText(cPct + "%");
++            }
 +        }
 +    }
 +
@@ -74957,13 +74991,13 @@ index 00000000..c895bec3
 +        card.setOrientation(LinearLayout.VERTICAL);
 +        card.setPadding(p10, p8, p10, p8);
 +        card.setBackground(makeBoxDrawable(
-+                COLOR_SUBTLE_CARD_BG, dp(12), COLOR_SUBTLE_BORDER, stroke1dp()));
++                COLOR_PANEL_BG, dp(8), COLOR_BORDER_SUBTLE, stroke1dp()));
 +        final LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        cardLp.bottomMargin = withBottomGap ? p6 : 0;
 +        card.setLayoutParams(cardLp);
 +
-+        // Top row: circular icon badge + app label · time + [펼침/접기] + circular [✕]
++        // Top row: squircle icon badge + app label · time + [펼침/접기] + [✕]
 +        final LinearLayout metaRow = new LinearLayout(mContext);
 +        metaRow.setOrientation(LinearLayout.HORIZONTAL);
 +        metaRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -74977,16 +75011,15 @@ index 00000000..c895bec3
 +        }
 +        if (icon != null) {
 +            final FrameLayout iconBadge = new FrameLayout(mContext);
-+            iconBadge.setBackground(makeCircleDrawable(
-+                    COLOR_CARD_BG, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
++            iconBadge.setBackground(makeBoxDrawable(
++                    COLOR_TILE_IDLE_BG, dp(7), COLOR_BORDER_SUBTLE, stroke1dp()));
 +            final ImageView iconView = new ImageView(mContext);
 +            final Drawable mutated = icon.mutate();
 +            mutated.setColorFilter(COLOR_PRIMARY_TEXT, PorterDuff.Mode.SRC_IN);
 +            iconView.setImageDrawable(mutated);
-+            final FrameLayout.LayoutParams ivLp = new FrameLayout.LayoutParams(
-+                    dp(15), dp(15), Gravity.CENTER);
-+            iconBadge.addView(iconView, ivLp);
-+            final LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(26), dp(26));
++            iconBadge.addView(iconView, new FrameLayout.LayoutParams(
++                    dp(16), dp(16), Gravity.CENTER));
++            final LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(28), dp(28));
 +            badgeLp.setMarginEnd(p8);
 +            metaRow.addView(iconBadge, badgeLp);
 +        }
@@ -74995,7 +75028,7 @@ index 00000000..c895bec3
 +        final TextView metaLabel = new TextView(mContext);
 +        metaLabel.setText(appLabel + " · " + timeLabel);
 +        metaLabel.setTextColor(COLOR_SECONDARY_TEXT);
-+        metaLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        metaLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
 +        metaLabel.setTypeface(Typeface.DEFAULT_BOLD);
 +        metaLabel.setMaxLines(1);
 +        metaLabel.setEllipsize(TextUtils.TruncateAt.END);
@@ -75006,11 +75039,13 @@ index 00000000..c895bec3
 +            final TextView expandBtn = new TextView(mContext);
 +            expandBtn.setText(expanded ? "접기 ▴" : "펼침 ▾");
 +            expandBtn.setTextColor(COLOR_PRIMARY_TEXT);
-+            expandBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
++            expandBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
 +            expandBtn.setTypeface(Typeface.DEFAULT_BOLD);
-+            expandBtn.setPadding(dp(8), dp(2), dp(8), dp(2));
-+            expandBtn.setBackground(makePillDrawable(
-+                    COLOR_CARD_BG, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
++            expandBtn.setGravity(Gravity.CENTER);
++            expandBtn.setMinHeight(dp(30));
++            expandBtn.setPadding(p10, p4, p10, p4);
++            expandBtn.setBackground(makeBoxDrawable(
++                    COLOR_TILE_IDLE_BG, dp(8), COLOR_BORDER_SUBTLE, stroke1dp()));
 +            expandBtn.setOnClickListener(v -> {
 +                if (mExpandedNotifKeys.contains(key)) {
 +                    mExpandedNotifKeys.remove(key);
@@ -75025,14 +75060,14 @@ index 00000000..c895bec3
 +        }
 +
 +        if (sbn.isClearable()) {
-+            final FrameLayout dismissCircle = new FrameLayout(mContext);
-+            dismissCircle.setBackground(makeCircleDrawable(
-+                    COLOR_CARD_BG, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
++            final FrameLayout dismissBox = new FrameLayout(mContext);
++            dismissBox.setBackground(makeBoxDrawable(
++                    COLOR_PANEL_BG, dp(8), COLOR_BORDER_STEP, stroke1dp()));
 +            final VectorIconView xIcon = new VectorIconView(mContext, ICON_CLOSE);
-+            xIcon.setTint(COLOR_SECONDARY_TEXT);
-+            dismissCircle.addView(xIcon, new FrameLayout.LayoutParams(
-+                    dp(11), dp(11), Gravity.CENTER));
-+            dismissCircle.setOnClickListener(v -> {
++            xIcon.setTint(COLOR_PRIMARY_TEXT);
++            dismissBox.addView(xIcon, new FrameLayout.LayoutParams(
++                    dp(12), dp(12), Gravity.CENTER));
++            dismissBox.setOnClickListener(v -> {
 +                mExpandedNotifKeys.remove(key);
 +                if (mStatusBar != null) {
 +                    mStatusBar.dismissReaderNotification(sbn);
@@ -75045,19 +75080,19 @@ index 00000000..c895bec3
 +                }, 80L);
 +                rescheduleAutoHide();
 +            });
-+            metaRow.addView(dismissCircle, new LinearLayout.LayoutParams(dp(24), dp(24)));
++            metaRow.addView(dismissBox, new LinearLayout.LayoutParams(dp(30), dp(30)));
 +        }
 +        card.addView(metaRow);
 +
 +        // Content area (title + body): tapping opens notification target
 +        final LinearLayout bodyWrap = new LinearLayout(mContext);
 +        bodyWrap.setOrientation(LinearLayout.VERTICAL);
-+        bodyWrap.setPadding(dp(2), dp(5), 0, 0);
++        bodyWrap.setPadding(dp(2), dp(6), 0, 0);
 +
 +        final TextView titleView = new TextView(mContext);
 +        titleView.setText(title);
 +        titleView.setTextColor(COLOR_PRIMARY_TEXT);
-+        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
++        titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
 +        titleView.setTypeface(Typeface.DEFAULT_BOLD);
 +        titleView.setMaxLines(expanded ? 8 : 1);
 +        titleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -75068,7 +75103,7 @@ index 00000000..c895bec3
 +            final TextView bodyView = new TextView(mContext);
 +            bodyView.setText(shownBody);
 +            bodyView.setTextColor(COLOR_SECONDARY_TEXT);
-+            bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++            bodyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
 +            bodyView.setMaxLines(expanded ? 20 : 2);
 +            bodyView.setEllipsize(TextUtils.TruncateAt.END);
 +            final LinearLayout.LayoutParams bodyLp = new LinearLayout.LayoutParams(
@@ -75117,6 +75152,20 @@ index 00000000..c895bec3
 +        return fmt.format(new Date(postTimeMs));
 +    }
 +
++    private void applyFrontlightPreset(int idx) {
++        final int targetBri = Math.round((PRESET_BRI_PCT[idx] / 100f) * Math.max(1, mMaxBrightness));
++        final ReaderFrontlightController.State sb =
++                ReaderFrontlightController.setBrightness(mContext, targetBri);
++        mBrightness = sb.success ? sb.brightness : targetBri;
++        if (mMaxColor > 0 && PRESET_COL_PCT[idx] >= 0) {
++            final int targetCol = Math.round((PRESET_COL_PCT[idx] / 100f) * mMaxColor);
++            final ReaderFrontlightController.State sc =
++                    ReaderFrontlightController.setColor(mContext, targetCol);
++            mColor = sc.success ? sc.color : targetCol;
++        }
++        refreshTilesAndBrightnessUi();
++    }
++
 +    private void applyBrightness(int target) {
 +        applyBrightnessInternal(target, true);
 +    }
@@ -75126,6 +75175,25 @@ index 00000000..c895bec3
 +        final ReaderFrontlightController.State s =
 +                ReaderFrontlightController.setBrightness(mContext, clamped);
 +        mBrightness = s.success ? s.brightness : clamped;
++        if (fullEinkInvalidate) {
++            refreshTilesAndBrightnessUi();
++        } else {
++            refreshTilesAndBrightnessUiInternal();
++        }
++    }
++
++    private void applyColor(int target) {
++        applyColorInternal(target, true);
++    }
++
++    private void applyColorInternal(int target, boolean fullEinkInvalidate) {
++        if (mMaxColor <= 0) {
++            return;
++        }
++        final int clamped = clamp(target, 0, mMaxColor);
++        final ReaderFrontlightController.State s =
++                ReaderFrontlightController.setColor(mContext, clamped);
++        mColor = s.success ? s.color : clamped;
 +        if (fullEinkInvalidate) {
 +            refreshTilesAndBrightnessUi();
 +        } else {
@@ -75544,7 +75612,6 @@ index 00000000..c895bec3
 +        final int maxCol = initial.maxColor;
 +        final float d = mContext.getResources().getDisplayMetrics().density;
 +        final int p4 = Math.round(4f * d);
-+        final int p6 = Math.round(6f * d);
 +        final int p8 = Math.round(8f * d);
 +        final int p10 = Math.round(10f * d);
 +        final int p12 = Math.round(12f * d);
@@ -75556,13 +75623,13 @@ index 00000000..c895bec3
 +
 +        final LinearLayout root = new LinearLayout(mContext);
 +        root.setOrientation(LinearLayout.VERTICAL);
-+        root.setBackgroundColor(COLOR_PANEL_CANVAS);
++        root.setBackgroundColor(COLOR_PANEL_BG);
 +        root.setPadding(p14, p10, p14, p12);
 +
 +        final LinearLayout header = new LinearLayout(mContext);
 +        header.setOrientation(LinearLayout.HORIZONTAL);
 +        header.setGravity(Gravity.CENTER_VERTICAL);
-+        header.setPadding(Math.round(2f * d), 0, 0, p10);
++        header.setPadding(0, 0, 0, p10);
 +
 +        final LinearLayout titleWrap = new LinearLayout(mContext);
 +        titleWrap.setOrientation(LinearLayout.HORIZONTAL);
@@ -75571,7 +75638,7 @@ index 00000000..c895bec3
 +        final VectorIconView hdrSun = new VectorIconView(mContext, ICON_SUN);
 +        hdrSun.setTint(COLOR_PRIMARY_TEXT);
 +        final LinearLayout.LayoutParams hdrSunLp = new LinearLayout.LayoutParams(
-+                Math.round(18f * d), Math.round(18f * d));
++                Math.round(20f * d), Math.round(20f * d));
 +        hdrSunLp.setMarginEnd(p8);
 +        titleWrap.addView(hdrSun, hdrSunLp);
 +
@@ -75582,38 +75649,34 @@ index 00000000..c895bec3
 +        title.setTypeface(Typeface.DEFAULT_BOLD);
 +        titleWrap.addView(title);
 +
-+        final TextView statusPill = new TextView(mContext);
-+        statusPill.setTextColor(COLOR_SECONDARY_TEXT);
-+        statusPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-+        statusPill.setTypeface(Typeface.DEFAULT_BOLD);
-+        statusPill.setPadding(p10, Math.round(3f * d), p10, Math.round(3f * d));
-+        statusPill.setBackground(makePillDrawable(
-+                COLOR_CARD_BG, COLOR_CARD_BORDER, stroke1dp()));
++        final TextView statusBadge = new TextView(mContext);
++        statusBadge.setTextColor(COLOR_SECONDARY_TEXT);
++        statusBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        statusBadge.setTypeface(Typeface.DEFAULT_BOLD);
++        statusBadge.setPadding(p10, Math.round(3f * d), p10, Math.round(3f * d));
++        statusBadge.setBackground(makeBoxDrawable(
++                COLOR_TILE_IDLE_BG, Math.round(8f * d), COLOR_BORDER_SUBTLE, stroke1dp()));
 +        final LinearLayout.LayoutParams pillLp = new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 +        pillLp.setMarginStart(p8);
-+        titleWrap.addView(statusPill, pillLp);
++        titleWrap.addView(statusBadge, pillLp);
 +        header.addView(titleWrap, new LinearLayout.LayoutParams(
 +                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +
-+        final TextView closeBtn = makeOverlayBtn(d, "닫기", false);
-+        closeBtn.setMinHeight(Math.round(30f * d));
-+        closeBtn.setPadding(p12, p4, p12, p4);
++        final TextView closeBtn = makeOverlayBtn(d, "닫기", true);
++        closeBtn.setMinHeight(Math.round(38f * d));
++        closeBtn.setPadding(p14, p4, p14, p4);
 +        closeBtn.setOnClickListener(v -> dialog.dismiss());
 +        header.addView(closeBtn);
 +        root.addView(header);
 +
-+        // Card container for presets & sliders
 +        final LinearLayout card = new LinearLayout(mContext);
 +        card.setOrientation(LinearLayout.VERTICAL);
 +        card.setPadding(p12, p12, p12, p12);
 +        card.setBackground(makeBoxDrawable(
-+                COLOR_CARD_BG, Math.round(18f * d), COLOR_CARD_BORDER, stroke1dp()));
++                COLOR_SUB_SURFACE, Math.round(10f * d), COLOR_BORDER_SUBTLE, stroke1dp()));
 +
-+        final String[] presetLabels = {"끄기", "독서", "야간", "주간"};
-+        final int[] presetBriPct = {0, 35, 15, 75};
-+        final int[] presetColPct = {-1, 40, 75, 20};
-+        final TextView[] presetBtns = new TextView[presetLabels.length];
++        final TextView[] presetBtns = new TextView[PRESET_LABELS.length];
 +        final LinearLayout presetRow = new LinearLayout(mContext);
 +        presetRow.setOrientation(LinearLayout.HORIZONTAL);
 +        presetRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -75634,21 +75697,21 @@ index 00000000..c895bec3
 +            final int bPct = Math.round(briHolder[0] * 100f / maxBri);
 +            final int cPct = maxCol > 0 ? Math.round(colHolder[0] * 100f / maxCol) : 0;
 +            if (briHolder[0] <= 0) {
-+                statusPill.setText("꺼짐");
++                statusBadge.setText("꺼짐");
 +            } else if (maxCol > 0) {
-+                statusPill.setText("밝기 " + bPct + "% · 색온도 " + cPct + "%");
++                statusBadge.setText("밝기 " + bPct + "% · 색온도 " + cPct + "%");
 +            } else {
-+                statusPill.setText("밝기 " + bPct + "%");
++                statusBadge.setText("밝기 " + bPct + "%");
 +            }
 +
 +            for (int i = 0; i < presetBtns.length; i++) {
 +                final boolean matched;
-+                if (presetBriPct[i] == 0) {
++                if (PRESET_BRI_PCT[i] == 0) {
 +                    matched = briHolder[0] <= 0;
 +                } else {
 +                    matched = briHolder[0] > 0
-+                            && Math.abs(bPct - presetBriPct[i]) <= 5
-+                            && (maxCol <= 0 || Math.abs(cPct - presetColPct[i]) <= 12);
++                            && Math.abs(bPct - PRESET_BRI_PCT[i]) <= 5
++                            && (maxCol <= 0 || Math.abs(cPct - PRESET_COL_PCT[i]) <= 12);
 +                }
 +                styleOverlayBtn(d, presetBtns[i], matched);
 +            }
@@ -75684,16 +75747,16 @@ index 00000000..c895bec3
 +            ReaderEinkRefresh.invalidate(root);
 +        };
 +
-+        for (int i = 0; i < presetLabels.length; i++) {
++        for (int i = 0; i < PRESET_LABELS.length; i++) {
 +            final int pIdx = i;
-+            final TextView btn = makeOverlayBtn(d, presetLabels[i], false);
++            final TextView btn = makeOverlayBtn(d, PRESET_LABELS[i], false);
 +            btn.setOnClickListener(v -> {
-+                final int targetBri = Math.round((presetBriPct[pIdx] / 100f) * maxBri);
++                final int targetBri = Math.round((PRESET_BRI_PCT[pIdx] / 100f) * maxBri);
 +                final ReaderFrontlightController.State sb =
 +                        ReaderFrontlightController.setBrightness(mContext, targetBri);
 +                briHolder[0] = sb.success ? sb.brightness : targetBri;
-+                if (maxCol > 0 && presetColPct[pIdx] >= 0) {
-+                    final int targetCol = Math.round((presetColPct[pIdx] / 100f) * maxCol);
++                if (maxCol > 0 && PRESET_COL_PCT[pIdx] >= 0) {
++                    final int targetCol = Math.round((PRESET_COL_PCT[pIdx] / 100f) * maxCol);
 +                    final ReaderFrontlightController.State sc =
 +                            ReaderFrontlightController.setColor(mContext, targetCol);
 +                    colHolder[0] = sc.success ? sc.color : targetCol;
@@ -75701,7 +75764,7 @@ index 00000000..c895bec3
 +                refreshLightUi.run();
 +            });
 +            presetBtns[i] = btn;
-+            presetGroup.addView(btn, overlayWeightedLp(d, 1f, i < presetLabels.length - 1 ? p4 : 0));
++            presetGroup.addView(btn, overlayWeightedLp(d, 1f, i < PRESET_LABELS.length - 1 ? p4 : 0));
 +        }
 +        presetRow.addView(presetGroup, overlayWeightedLp(d, 1f, 0));
 +        card.addView(presetRow);
@@ -75823,10 +75886,10 @@ index 00000000..c895bec3
 +        root.addView(card);
 +
 +        final View hairlineDivider = new View(mContext);
-+        hairlineDivider.setBackgroundColor(COLOR_PRIMARY_TEXT);
++        hairlineDivider.setBackgroundColor(COLOR_INK_BLACK);
 +        final LinearLayout wrap = new LinearLayout(mContext);
 +        wrap.setOrientation(LinearLayout.VERTICAL);
-+        wrap.setBackgroundColor(COLOR_PANEL_CANVAS);
++        wrap.setBackgroundColor(COLOR_PANEL_BG);
 +        final LinearLayout.LayoutParams dividerLp = new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, Math.round(2f * d)));
 +        if (anchorBottom) {
@@ -75852,7 +75915,7 @@ index 00000000..c895bec3
 +            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
 +                    ViewGroup.LayoutParams.WRAP_CONTENT);
 +            final GradientDrawable bg = new GradientDrawable();
-+            bg.setColor(COLOR_PANEL_CANVAS);
++            bg.setColor(COLOR_PANEL_BG);
 +            window.setBackgroundDrawable(bg);
 +        }
 +        SystemUIDialog.setShowForAllUsers(dialog, true);
@@ -75917,134 +75980,63 @@ index 00000000..c895bec3
 +        launchIntent(intent);
 +    }
 +
-+    // ---- View Builders (One UI Monochrome Component Language) ----
++    // ---- View Builders (Dedicated E-Ink Reader Style: BOOX / Crema / InnoSpaceOne) ----
 +
-+    private View makeCircleIconButton(int iconType, boolean darkAccent,
++    private View makeHeaderActionButton(int iconType, String labelText, boolean solidInk,
 +            View.OnClickListener onClick, View.OnLongClickListener onLongClick) {
-+        final int size = dp(32);
-+        final FrameLayout btn = new FrameLayout(mContext);
-+        btn.setLayoutParams(new LinearLayout.LayoutParams(size, size));
-+        btn.setBackground(makeCircleDrawable(
-+                darkAccent ? COLOR_ACTIVE_FILL : COLOR_CARD_BG,
-+                darkAccent ? COLOR_ACTIVE_FILL : COLOR_CARD_BORDER,
-+                stroke1dp()));
++        final LinearLayout btn = new LinearLayout(mContext);
++        btn.setOrientation(LinearLayout.HORIZONTAL);
++        btn.setGravity(Gravity.CENTER);
++        btn.setMinimumHeight(dp(42));
++        btn.setPadding(dp(13), dp(6), dp(14), dp(6));
++        btn.setBackground(makeBoxDrawable(
++                solidInk ? COLOR_INK_BLACK : COLOR_PANEL_BG,
++                dp(10),
++                solidInk ? COLOR_INK_BLACK : COLOR_BORDER_STRONG,
++                stroke15dp()));
 +        btn.setOnClickListener(onClick);
 +        if (onLongClick != null) {
 +            btn.setOnLongClickListener(onLongClick);
 +        }
++
 +        final VectorIconView icon = new VectorIconView(mContext, iconType);
-+        icon.setTint(darkAccent ? Color.WHITE : COLOR_PRIMARY_TEXT);
-+        btn.addView(icon, new FrameLayout.LayoutParams(
-+                dp(16), dp(16), Gravity.CENTER));
++        icon.setTint(solidInk ? Color.WHITE : COLOR_PRIMARY_TEXT);
++        final LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(
++                dp(iconType == ICON_CLOSE ? 16 : 18),
++                dp(iconType == ICON_CLOSE ? 16 : 18));
++        iconLp.setMarginEnd(dp(6));
++        btn.addView(icon, iconLp);
++
++        final TextView label = new TextView(mContext);
++        label.setText(labelText);
++        label.setTextColor(solidInk ? Color.WHITE : COLOR_PRIMARY_TEXT);
++        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
++        label.setTypeface(Typeface.DEFAULT_BOLD);
++        label.setMaxLines(1);
++        btn.addView(label);
 +        return btn;
 +    }
 +
-+    private TextView makeCircleStepButton(String symbol, View.OnClickListener onClick) {
-+        final int size = dp(34);
-+        final TextView btn = new TextView(mContext);
-+        btn.setText(symbol);
-+        btn.setTextColor(COLOR_PRIMARY_TEXT);
-+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-+        btn.setTypeface(Typeface.DEFAULT_BOLD);
-+        btn.setGravity(Gravity.CENTER);
-+        btn.setLayoutParams(new LinearLayout.LayoutParams(size, size));
-+        btn.setBackground(makeCircleDrawable(
-+                COLOR_INACTIVE_CIRCLE, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
-+        btn.setOnClickListener(onClick);
-+        return btn;
-+    }
-+
-+    private HeroPillView makeHeroPill(String titleText, int iconType, int radiusPx,
-+            View.OnClickListener onClick, View.OnLongClickListener onLongClick) {
-+        final LinearLayout root = new LinearLayout(mContext);
-+        root.setOrientation(LinearLayout.HORIZONTAL);
-+        root.setGravity(Gravity.CENTER_VERTICAL);
-+        root.setMinimumHeight(dp(58));
-+        root.setPadding(dp(10), dp(8), dp(12), dp(8));
-+        root.setOnClickListener(onClick);
-+        if (onLongClick != null) {
-+            root.setOnLongClickListener(onLongClick);
-+        }
-+
-+        final FrameLayout badge = new FrameLayout(mContext);
-+        final LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
-+                dp(38), dp(38));
-+        badgeLp.setMarginEnd(dp(10));
-+        final VectorIconView icon = new VectorIconView(mContext, iconType);
-+        badge.addView(icon, new FrameLayout.LayoutParams(
-+                dp(18), dp(18), Gravity.CENTER));
-+        root.addView(badge, badgeLp);
-+
-+        final LinearLayout textCol = new LinearLayout(mContext);
-+        textCol.setOrientation(LinearLayout.VERTICAL);
-+
-+        final TextView title = new TextView(mContext);
-+        title.setText(titleText);
-+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-+        title.setTypeface(Typeface.DEFAULT_BOLD);
-+        title.setMaxLines(1);
-+        title.setEllipsize(TextUtils.TruncateAt.END);
-+        textCol.addView(title);
-+
-+        final TextView val = new TextView(mContext);
-+        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-+        val.setMaxLines(1);
-+        val.setEllipsize(TextUtils.TruncateAt.END);
-+        final LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(
-+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+        valLp.topMargin = dp(1);
-+        textCol.addView(val, valLp);
-+
-+        root.addView(textCol, new LinearLayout.LayoutParams(
-+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+        return new HeroPillView(root, badge, icon, title, val, radiusPx);
-+    }
-+
-+    private void styleHeroPill(HeroPillView hv, boolean active) {
-+        if (hv == null) return;
-+        if (active) {
-+            hv.root.setBackground(makeBoxDrawable(
-+                    COLOR_ACTIVE_FILL, hv.radiusPx, COLOR_ACTIVE_FILL, stroke1dp()));
-+            hv.iconBadge.setBackground(makeCircleDrawable(
-+                    Color.WHITE, Color.WHITE, stroke1dp()));
-+            hv.icon.setTint(COLOR_ACTIVE_FILL);
-+            hv.title.setTextColor(Color.WHITE);
-+            hv.value.setTextColor(COLOR_ACTIVE_SUBTEXT);
-+        } else {
-+            hv.root.setBackground(makeBoxDrawable(
-+                    COLOR_CARD_BG, hv.radiusPx, COLOR_CARD_BORDER, stroke1dp()));
-+            hv.iconBadge.setBackground(makeCircleDrawable(
-+                    COLOR_INACTIVE_CIRCLE, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
-+            hv.icon.setTint(COLOR_PRIMARY_TEXT);
-+            hv.title.setTextColor(COLOR_PRIMARY_TEXT);
-+            hv.value.setTextColor(COLOR_MUTED_TEXT);
-+        }
-+    }
-+
-+    private CircleTileView makeCircleTile(String titleText, int iconType,
++    private EinkTileView makeEinkTile(String titleText, int iconType,
 +            View.OnClickListener onClick, View.OnLongClickListener onLongClick) {
 +        final LinearLayout root = new LinearLayout(mContext);
 +        root.setOrientation(LinearLayout.VERTICAL);
-+        root.setGravity(Gravity.CENTER_HORIZONTAL);
-+        root.setPadding(dp(2), dp(2), dp(2), dp(2));
++        root.setGravity(Gravity.CENTER);
++        root.setMinimumHeight(dp(68));
++        root.setPadding(dp(4), dp(8), dp(4), dp(8));
 +        root.setOnClickListener(onClick);
 +        if (onLongClick != null) {
 +            root.setOnLongClickListener(onLongClick);
 +        }
 +
-+        final FrameLayout circle = new FrameLayout(mContext);
-+        final int circleSize = dp(46);
-+        final LinearLayout.LayoutParams circleLp = new LinearLayout.LayoutParams(
-+                circleSize, circleSize);
-+        circleLp.gravity = Gravity.CENTER_HORIZONTAL;
 +        final VectorIconView icon = new VectorIconView(mContext, iconType);
-+        circle.addView(icon, new FrameLayout.LayoutParams(
-+                dp(20), dp(20), Gravity.CENTER));
-+        root.addView(circle, circleLp);
++        final LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(22), dp(22));
++        iconLp.gravity = Gravity.CENTER_HORIZONTAL;
++        root.addView(icon, iconLp);
 +
 +        final TextView title = new TextView(mContext);
 +        title.setText(titleText);
-+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
 +        title.setTypeface(Typeface.DEFAULT_BOLD);
 +        title.setGravity(Gravity.CENTER);
 +        title.setMaxLines(1);
@@ -76064,24 +76056,102 @@ index 00000000..c895bec3
 +        valLp.topMargin = dp(1);
 +        root.addView(val, valLp);
 +
-+        return new CircleTileView(root, circle, icon, title, val);
++        return new EinkTileView(root, icon, title, val);
 +    }
 +
-+    private void styleCircleTile(CircleTileView tv, boolean active) {
++    private void styleEinkTile(EinkTileView tv, boolean active) {
 +        if (tv == null) return;
++        final int r = dp(10);
 +        if (active) {
-+            tv.iconCircle.setBackground(makeCircleDrawable(
-+                    COLOR_ACTIVE_FILL, COLOR_ACTIVE_FILL, stroke1dp()));
++            tv.root.setBackground(makeBoxDrawable(
++                    COLOR_INK_BLACK, r, COLOR_INK_BLACK, stroke15dp()));
 +            tv.icon.setTint(Color.WHITE);
-+            tv.title.setTextColor(COLOR_PRIMARY_TEXT);
-+            tv.value.setTextColor(COLOR_SECONDARY_TEXT);
++            tv.title.setTextColor(Color.WHITE);
++            tv.value.setTextColor(COLOR_ACTIVE_SUBTEXT);
 +        } else {
-+            tv.iconCircle.setBackground(makeCircleDrawable(
-+                    COLOR_INACTIVE_CIRCLE, COLOR_INACTIVE_CIRCLE_BORDER, stroke1dp()));
++            tv.root.setBackground(makeBoxDrawable(
++                    COLOR_TILE_IDLE_BG, r, COLOR_BORDER_SUBTLE, stroke1dp()));
 +            tv.icon.setTint(COLOR_PRIMARY_TEXT);
 +            tv.title.setTextColor(COLOR_PRIMARY_TEXT);
 +            tv.value.setTextColor(COLOR_MUTED_TEXT);
 +        }
++    }
++
++    private TextView makePresetChip(String text, View.OnClickListener onClick) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMinHeight(dp(30));
++        tv.setPadding(dp(10), dp(4), dp(10), dp(4));
++        tv.setOnClickListener(onClick);
++        stylePresetChip(tv, false);
++        return tv;
++    }
++
++    private void stylePresetChip(TextView tv, boolean selected) {
++        if (tv == null) return;
++        tv.setBackground(makeBoxDrawable(
++                selected ? COLOR_INK_BLACK : COLOR_PANEL_BG,
++                dp(8),
++                selected ? COLOR_INK_BLACK : COLOR_BORDER_STEP,
++                stroke1dp()));
++        tv.setTextColor(selected ? Color.WHITE : COLOR_PRIMARY_TEXT);
++    }
++
++    private LinearLayout makeSliderSideLabel(int iconType, String text) {
++        final LinearLayout wrap = new LinearLayout(mContext);
++        wrap.setOrientation(LinearLayout.HORIZONTAL);
++        wrap.setGravity(Gravity.CENTER_VERTICAL);
++        final LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(
++                dp(68), ViewGroup.LayoutParams.WRAP_CONTENT);
++        wrapLp.setMarginEnd(dp(4));
++        wrap.setLayoutParams(wrapLp);
++
++        final VectorIconView icon = new VectorIconView(mContext, iconType);
++        icon.setTint(COLOR_PRIMARY_TEXT);
++        final LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(16), dp(16));
++        iconLp.setMarginEnd(dp(5));
++        wrap.addView(icon, iconLp);
++
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setTextColor(COLOR_PRIMARY_TEXT);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMaxLines(1);
++        wrap.addView(tv);
++        return wrap;
++    }
++
++    private TextView makeSquareStepButton(String symbol, View.OnClickListener onClick) {
++        final int size = dp(36);
++        final TextView btn = new TextView(mContext);
++        btn.setText(symbol);
++        btn.setTextColor(COLOR_PRIMARY_TEXT);
++        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
++        btn.setTypeface(Typeface.DEFAULT_BOLD);
++        btn.setGravity(Gravity.CENTER);
++        btn.setLayoutParams(new LinearLayout.LayoutParams(size, size));
++        btn.setBackground(makeBoxDrawable(
++                COLOR_PANEL_BG, dp(8), COLOR_BORDER_STEP, stroke1dp()));
++        btn.setOnClickListener(onClick);
++        return btn;
++    }
++
++    private TextView makeSliderValueLabel() {
++        final TextView tv = new TextView(mContext);
++        tv.setTextColor(COLOR_PRIMARY_TEXT);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
++        tv.setMaxLines(1);
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                dp(46), ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMarginStart(dp(6));
++        tv.setLayoutParams(lp);
++        return tv;
 +    }
 +
 +    private TextView makeOverlayInlineLabel(float d, String text) {
@@ -76093,7 +76163,7 @@ index 00000000..c895bec3
 +        tv.setGravity(Gravity.CENTER_VERTICAL);
 +        tv.setMaxLines(1);
 +        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-+                Math.round(54f * d), ViewGroup.LayoutParams.WRAP_CONTENT);
++                Math.round(56f * d), ViewGroup.LayoutParams.WRAP_CONTENT);
 +        lp.setMarginEnd(Math.round(4f * d));
 +        tv.setLayoutParams(lp);
 +        return tv;
@@ -76107,7 +76177,7 @@ index 00000000..c895bec3
 +        tv.setTypeface(Typeface.DEFAULT_BOLD);
 +        tv.setMaxLines(1);
 +        tv.setEllipsize(TextUtils.TruncateAt.END);
-+        tv.setMinHeight(Math.round(34f * d));
++        tv.setMinHeight(Math.round(36f * d));
 +        tv.setPadding(Math.round(6f * d), Math.round(4f * d),
 +                Math.round(6f * d), Math.round(4f * d));
 +        styleOverlayBtn(d, tv, selected);
@@ -76116,10 +76186,12 @@ index 00000000..c895bec3
 +
 +    private static void styleOverlayBtn(float d, TextView tv, boolean selected) {
 +        final GradientDrawable gd = new GradientDrawable();
-+        gd.setCornerRadius(Math.round(12f * d));
-+        gd.setStroke(Math.max(1, Math.round(d)),
-+                selected ? COLOR_ACTIVE_FILL : COLOR_INACTIVE_CIRCLE_BORDER);
-+        gd.setColor(selected ? COLOR_ACTIVE_FILL : COLOR_INACTIVE_CIRCLE);
++        gd.setCornerRadius(Math.round(8f * d));
++        gd.setStroke(selected
++                ? Math.max(1, Math.round(d))
++                : Math.max(2, Math.round(1.5f * d)),
++                selected ? COLOR_INK_BLACK : COLOR_BORDER_STRONG);
++        gd.setColor(selected ? COLOR_INK_BLACK : COLOR_PANEL_BG);
 +        tv.setBackground(gd);
 +        tv.setTextColor(selected ? Color.WHITE : COLOR_PRIMARY_TEXT);
 +    }
@@ -76135,14 +76207,7 @@ index 00000000..c895bec3
 +    private static LinearLayout.LayoutParams overlayFooterLp(
 +            float d, float weight, int marginEndPx) {
 +        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-+                0, Math.round(40f * d), weight);
-+        lp.setMarginEnd(marginEndPx);
-+        return lp;
-+    }
-+
-+    private LinearLayout.LayoutParams weightedHeroParams(int marginEndPx) {
-+        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
++                0, Math.round(42f * d), weight);
 +        lp.setMarginEnd(marginEndPx);
 +        return lp;
 +    }
@@ -76172,20 +76237,6 @@ index 00000000..c895bec3
 +        return gd;
 +    }
 +
-+    private GradientDrawable makePillDrawable(int fillColor, int strokeColor, int strokePx) {
-+        return makeBoxDrawable(fillColor, dp(24), strokeColor, strokePx);
-+    }
-+
-+    private GradientDrawable makeCircleDrawable(int fillColor, int strokeColor, int strokePx) {
-+        final GradientDrawable gd = new GradientDrawable();
-+        gd.setShape(GradientDrawable.OVAL);
-+        gd.setColor(fillColor);
-+        if (strokePx > 0) {
-+            gd.setStroke(strokePx, strokeColor);
-+        }
-+        return gd;
-+    }
-+
 +    private int dp(int v) {
 +        return Math.round(v * mContext.getResources().getDisplayMetrics().density);
 +    }
@@ -76194,22 +76245,30 @@ index 00000000..c895bec3
 +        return Math.max(1, dp(1));
 +    }
 +
++    private int stroke15dp() {
++        return Math.max(2, Math.round(1.5f * mContext.getResources().getDisplayMetrics().density));
++    }
++
 +    private static int clamp(int value, int min, int max) {
 +        return value < min ? min : (value > max ? max : value);
 +    }
 +
-+    // ---- Custom Canvas Controls ----
++    // ---- Custom E-Ink Hardware Components ----
++
++    private interface SliderChangeListener {
++        void onChanged(int target, boolean commit);
++    }
 +
 +    /**
-+     * Thick One UI 7/8 pill brightness bar with tap + continuous drag support
-+     * and an embedded sun glyph that inverts contrast automatically.
++     * Crisp E-Ink squircle slider bar with quarter ruler marks, solid ink fill,
++     * and tap + continuous drag interaction tailored for frontlight and CTM bars.
 +     */
-+    private final class PillBrightnessBar extends View {
++    private final class EinkSliderBar extends View {
++        private final SliderChangeListener mListener;
 +        private final Paint mTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 +        private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 +        private final Paint mFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 +        private final Paint mTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-+        private final Paint mIconPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 +        private final Path mClipPath = new Path();
 +        private final RectF mRect = new RectF();
 +        private final RectF mFillRect = new RectF();
@@ -76218,22 +76277,21 @@ index 00000000..c895bec3
 +        private int mMax = 100;
 +        private int mLastSentTarget = -1;
 +
-+        PillBrightnessBar(Context context) {
++        EinkSliderBar(Context context, SliderChangeListener listener) {
 +            super(context);
-+            mTrackPaint.setColor(COLOR_TRACK_BG);
++            mListener = listener;
++            mTrackPaint.setColor(COLOR_PANEL_BG);
 +            mTrackPaint.setStyle(Paint.Style.FILL);
 +
-+            mBorderPaint.setColor(COLOR_TRACK_BORDER);
++            mBorderPaint.setColor(COLOR_BORDER_STRONG);
 +            mBorderPaint.setStyle(Paint.Style.STROKE);
-+            mBorderPaint.setStrokeWidth(Math.max(1f, dp(1)));
++            mBorderPaint.setStrokeWidth(stroke15dp());
 +
-+            mFillPaint.setColor(COLOR_ACTIVE_FILL);
++            mFillPaint.setColor(COLOR_INK_BLACK);
 +            mFillPaint.setStyle(Paint.Style.FILL);
 +
-+            mTickPaint.setStyle(Paint.Style.FILL);
-+
-+            mIconPaint.setStyle(Paint.Style.STROKE);
-+            mIconPaint.setStrokeCap(Paint.Cap.ROUND);
++            mTickPaint.setStyle(Paint.Style.STROKE);
++            mTickPaint.setStrokeWidth(Math.max(1f, dp(1)));
 +        }
 +
 +        void setProgress(int value, int max) {
@@ -76250,17 +76308,15 @@ index 00000000..c895bec3
 +            if (w <= 0 || h <= 0) {
 +                return;
 +            }
-+            final float r = h * 0.5f;
-+            final float inset = Math.max(1f, dp(1)) * 0.5f;
++            final float r = dp(8);
++            final float inset = stroke15dp() * 0.5f;
 +            mRect.set(inset, inset, w - inset, h - inset);
 +
-+            // Outer track
 +            canvas.drawRoundRect(mRect, r, r, mTrackPaint);
 +
 +            final float ratio = clampRatio((float) mValue / (float) mMax);
-+            final float fillW = ratio <= 0f ? 0f : Math.max(h * 0.85f, w * ratio);
++            final float fillW = w * ratio;
 +
-+            // Clip to pill silhouette before filling & ticking
 +            mClipPath.reset();
 +            mClipPath.addRoundRect(mRect, r, r, Path.Direction.CW);
 +            final int save = canvas.save();
@@ -76268,35 +76324,14 @@ index 00000000..c895bec3
 +
 +            if (fillW > 0f) {
 +                mFillRect.set(0f, 0f, fillW, h);
-+                canvas.drawRoundRect(mFillRect, r, r, mFillPaint);
++                canvas.drawRect(mFillRect, mFillPaint);
 +            }
 +
-+            // Quarter tick dots at 25%, 50%, 75%
-+            final float dotR = Math.max(1.5f, h * 0.055f);
-+            final float cy = h * 0.5f;
++            // Crisp quarter scale ticks at 25%, 50%, 75%
 +            for (int i = 1; i <= 3; i++) {
 +                final float tx = w * (i * 0.25f);
-+                mTickPaint.setColor(tx < fillW ? 0x66FFFFFF : 0x66444444);
-+                canvas.drawCircle(tx, cy, dotR, mTickPaint);
-+            }
-+
-+            // Embedded Sun Icon on left edge inside pill
-+            final float d = getResources().getDisplayMetrics().density;
-+            final float sunCx = h * 0.5f + dp(2);
-+            final float sunCy = cy;
-+            final boolean lightSun = fillW >= sunCx + dp(5);
-+            mIconPaint.setColor(lightSun ? Color.WHITE : COLOR_PRIMARY_TEXT);
-+            mIconPaint.setStrokeWidth(Math.max(1.5f, 1.5f * d));
-+            final float cr = 2.8f * d;
-+            canvas.drawCircle(sunCx, sunCy, cr, mIconPaint);
-+            final float rIn = 4.6f * d;
-+            final float rOut = 6.2f * d;
-+            for (int k = 0; k < 8; k++) {
-+                final double ang = k * (Math.PI / 4.0);
-+                final float cos = (float) Math.cos(ang);
-+                final float sin = (float) Math.sin(ang);
-+                canvas.drawLine(sunCx + cos * rIn, sunCy + sin * rIn,
-+                        sunCx + cos * rOut, sunCy + sin * rOut, mIconPaint);
++                mTickPaint.setColor(tx < fillW ? 0x66FFFFFF : 0x55222222);
++                canvas.drawLine(tx, h * 0.28f, tx, h * 0.72f, mTickPaint);
 +            }
 +
 +            canvas.restoreToCount(save);
@@ -76312,18 +76347,15 @@ index 00000000..c895bec3
 +                }
 +                mLastSentTarget = mValue;
 +                handleTouchX(event.getX(), false);
-+                rescheduleAutoHide();
 +                return true;
 +            } else if (action == MotionEvent.ACTION_MOVE) {
 +                handleTouchX(event.getX(), false);
-+                rescheduleAutoHide();
 +                return true;
 +            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
 +                if (getParent() != null) {
 +                    getParent().requestDisallowInterceptTouchEvent(false);
 +                }
 +                handleTouchX(event.getX(), true);
-+                rescheduleAutoHide();
 +                return true;
 +            }
 +            return super.onTouchEvent(event);
@@ -76331,15 +76363,13 @@ index 00000000..c895bec3
 +
 +        private void handleTouchX(float x, boolean commit) {
 +            final int w = Math.max(1, getWidth());
-+            final float pad = getHeight() * 0.28f;
-+            final float usable = Math.max(1f, w - 2f * pad);
-+            final float ratio = clampRatio((x - pad) / usable);
++            final float ratio = clampRatio(x / (float) w);
 +            final int target = Math.round(ratio * mMax);
 +            mValue = clamp(target, 0, mMax);
 +            invalidate();
-+            if (target != mLastSentTarget || commit) {
++            if ((target != mLastSentTarget || commit) && mListener != null) {
 +                mLastSentTarget = target;
-+                applyBrightnessInternal(target, commit);
++                mListener.onChanged(target, commit);
 +            }
 +        }
 +
@@ -76349,8 +76379,7 @@ index 00000000..c895bec3
 +    }
 +
 +    /**
-+     * Crisp monochrome vector icon view drawn with Android Canvas paths so every
-+     * Control Center glyph stays razor sharp at any E-Ink DPI without bitmap blur.
++     * Razor-sharp Canvas monochrome vector glyph view with zero bitmap scaling artifacts.
 +     */
 +    private static final class VectorIconView extends View {
 +        private final int mType;
@@ -76393,11 +76422,7 @@ index 00000000..c895bec3
 +            if (w <= 0f || h <= 0f) {
 +                return;
 +            }
-+            final float d = getResources().getDisplayMetrics().density;
 +            final float unit = Math.min(w, h) / 24f;
-+            final float sw = Math.max(1.5f * d * 0.72f, 1.85f * unit);
-+            mStroke.setStrokeWidth(sw);
-+
 +            canvas.save();
 +            canvas.translate((w - 24f * unit) * 0.5f, (h - 24f * unit) * 0.5f);
 +            canvas.scale(unit, unit);
@@ -76413,7 +76438,7 @@ index 00000000..c895bec3
 +
 +                case ICON_EINK:
 +                    mRect.set(4.5f, 3f, 19.5f, 21f);
-+                    canvas.drawRoundRect(mRect, 2.2f, 2.2f, mStroke);
++                    canvas.drawRoundRect(mRect, 2f, 2f, mStroke);
 +                    canvas.drawLine(8f, 8f, 16f, 8f, mStroke);
 +                    canvas.drawLine(8f, 12f, 16f, 12f, mStroke);
 +                    canvas.drawLine(8f, 16f, 13f, 16f, mStroke);
@@ -76428,6 +76453,15 @@ index 00000000..c895bec3
 +                        canvas.drawLine(12f + c * 7.2f, 12f + s * 7.2f,
 +                                12f + c * 9.8f, 12f + s * 9.8f, mStroke);
 +                    }
++                    break;
++
++                case ICON_WARMTH:
++                    // Thermometer / Warmth flame-drop outline
++                    mRect.set(9.5f, 3.5f, 14.5f, 15.5f);
++                    canvas.drawRoundRect(mRect, 2.5f, 2.5f, mStroke);
++                    canvas.drawCircle(12f, 16.8f, 3.6f, mStroke);
++                    canvas.drawCircle(12f, 16.8f, 1.6f, mFill);
++                    canvas.drawLine(12f, 9.5f, 12f, 15.2f, mStroke);
 +                    break;
 +
 +                case ICON_ROTATE:
@@ -76456,11 +76490,11 @@ index 00000000..c895bec3
 +
 +                case ICON_NAVBAR:
 +                    mRect.set(4f, 4f, 20f, 20f);
-+                    canvas.drawRoundRect(mRect, 2.2f, 2.2f, mStroke);
++                    canvas.drawRoundRect(mRect, 2f, 2f, mStroke);
 +                    canvas.drawLine(4.5f, 15.2f, 19.5f, 15.2f, mStroke);
-+                    canvas.drawCircle(8.5f, 17.6f, 0.9f, mFill);
-+                    canvas.drawCircle(12f, 17.6f, 0.9f, mFill);
-+                    canvas.drawCircle(15.5f, 17.6f, 0.9f, mFill);
++                    canvas.drawCircle(8.5f, 17.6f, 0.95f, mFill);
++                    canvas.drawCircle(12f, 17.6f, 0.95f, mFill);
++                    canvas.drawCircle(15.5f, 17.6f, 0.95f, mFill);
 +                    break;
 +
 +                case ICON_REFRESH:
@@ -76485,7 +76519,6 @@ index 00000000..c895bec3
 +                    break;
 +
 +                case ICON_CAPTURE:
-+                    // Corner viewfinder brackets + center shutter circle
 +                    drawBracket(canvas, 4f, 4f, 1f, 1f);
 +                    drawBracket(canvas, 20f, 4f, -1f, 1f);
 +                    drawBracket(canvas, 4f, 20f, 1f, -1f);
@@ -76574,36 +76607,14 @@ index 00000000..c895bec3
 +        }
 +    }
 +
-+    private static final class HeroPillView {
++    private static final class EinkTileView {
 +        final LinearLayout root;
-+        final FrameLayout iconBadge;
-+        final VectorIconView icon;
-+        final TextView title;
-+        final TextView value;
-+        final int radiusPx;
-+
-+        HeroPillView(LinearLayout root, FrameLayout iconBadge, VectorIconView icon,
-+                TextView title, TextView value, int radiusPx) {
-+            this.root = root;
-+            this.iconBadge = iconBadge;
-+            this.icon = icon;
-+            this.title = title;
-+            this.value = value;
-+            this.radiusPx = radiusPx;
-+        }
-+    }
-+
-+    private static final class CircleTileView {
-+        final LinearLayout root;
-+        final FrameLayout iconCircle;
 +        final VectorIconView icon;
 +        final TextView title;
 +        final TextView value;
 +
-+        CircleTileView(LinearLayout root, FrameLayout iconCircle, VectorIconView icon,
-+                TextView title, TextView value) {
++        EinkTileView(LinearLayout root, VectorIconView icon, TextView title, TextView value) {
 +            this.root = root;
-+            this.iconCircle = iconCircle;
 +            this.icon = icon;
 +            this.title = title;
 +            this.value = value;
