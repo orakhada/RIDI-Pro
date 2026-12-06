@@ -100,7 +100,7 @@ index 68b2739..5dc9bca 100755
 +/system/bin/settings put secure backup_auto_restore 0
 +/system/bin/settings put global device_idle_constants "inactive_to=15000,sensing_to=0,locating_to=0,location_accuracy=20.0,motion_inactive_to=0,idle_after_inactive_to=30000,idle_pending_to=30000,max_idle_pending_to=60000,idle_to=1800000,max_idle_to=21600000"
 diff --git a/device/ridi/e70q10/e70q10_eink_defaults.mk b/device/ridi/e70q10/e70q10_eink_defaults.mk
-index d84506b..af48e1e 100644
+index d84506b..c63d7d4 100644
 --- a/device/ridi/e70q10/e70q10_eink_defaults.mk
 +++ b/device/ridi/e70q10/e70q10_eink_defaults.mk
 @@ -1,5 +1,8 @@
@@ -123,8 +123,8 @@ index d84506b..af48e1e 100644
 +# over first-wins PRODUCT_PROPERTY_OVERRIDES entries.
 +PRODUCT_PROPERTY_OVERRIDES += \
 +    dalvik.vm.heapstartsize=8m \
-+    dalvik.vm.heapgrowthlimit=96m \
-+    dalvik.vm.heapsize=192m \
++    dalvik.vm.heapgrowthlimit=128m \
++    dalvik.vm.heapsize=256m \
 +    dalvik.vm.heaptargetutilization=0.75 \
 +    dalvik.vm.heapconcurrentstart=2m \
 +    dalvik.vm.heapminfree=512k \
