@@ -153,7 +153,7 @@ index bf7071f..818d375 100644
  
  # Ship the complete stock sleep-image collection inside the read-only system image.
 diff --git a/device/ridi/e70q10/e70q10_reference.mk b/device/ridi/e70q10/e70q10_reference.mk
-index 2fe4f5c..6203cab 100644
+index 2fe4f5c..6cb3cda 100644
 --- a/device/ridi/e70q10/e70q10_reference.mk
 +++ b/device/ridi/e70q10/e70q10_reference.mk
 @@ -4,6 +4,11 @@
@@ -178,7 +178,15 @@ index 2fe4f5c..6203cab 100644
      android.hardware.wifi@1.0-service \
      wificond \
      wpa_supplicant \
-@@ -104,15 +112,23 @@ PRODUCT_PROPERTY_OVERRIDES += \
+@@ -59,6 +67,7 @@ PRODUCT_COPY_FILES += \
+     device/ridi/e70q10/fstab.E70Q10:root/fstab.E70Q10 \
+     device/ridi/e70q10/ueventd.E70Q10.rc:root/ueventd.E70Q10.rc \
+     device/ridi/e70q10/manifest-minimal.xml:vendor/manifest.xml \
++    device/ridi/e70q10/e70q10-cpu-profile.rc:vendor/etc/init/e70q10-cpu-profile.rc \
+     $(E70Q10_WIFI_MODULE):vendor/lib/modules/8189fs.ko \
+     device/ridi/e70q10/e70q10-wifi-prepare.sh:system/bin/e70q10-wifi-prepare \
+     device/ridi/e70q10/wpa_supplicant.conf:system/etc/wifi/wpa_supplicant.conf \
+@@ -104,15 +113,23 @@ PRODUCT_PROPERTY_OVERRIDES += \
      dalvik.vm.dex2oat-filter=speed-profile \
      dalvik.vm.dex2oat-threads=1 \
      dalvik.vm.image-dex2oat-threads=1 \
@@ -65528,6 +65536,43 @@ Ph%vCa(7Xpcj3NI80E4=y
 literal 0
 HcmV?d00001
 
+diff --git a/device/ridi/e70q10/e70q10-cpu-profile.rc b/device/ridi/e70q10/e70q10-cpu-profile.rc
+new file mode 100644
+index 0000000..dc1e421
+--- /dev/null
++++ b/device/ridi/e70q10/e70q10-cpu-profile.rc
+@@ -0,0 +1,31 @@
++# Per-app & active runtime CPU profile triggers (imported from /vendor/etc/init).
++# sys.ridi.epd.active_cpu_profile overrides persist.ridi.epd.cpu_profile during foreground app switches.
++on property:sys.ridi.epd.active_cpu_profile=0
++    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 396000
++    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 792000
++    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 85
++    write /sys/devices/system/cpu/cpufreq/interactive/target_loads "80 792000:88 996000:95"
++    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "20000 996000:40000"
++    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000
++    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 30000
++    write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 60000
++
++on property:sys.ridi.epd.active_cpu_profile=1
++    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 396000
++    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 996000
++    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 70
++    write /sys/devices/system/cpu/cpufreq/interactive/target_loads "65 792000:75 996000:85"
++    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay "10000 996000:20000"
++    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 40000
++    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 20000
++    write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 120000
++
++on property:sys.ridi.epd.active_cpu_profile=2
++    write /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 792000
++    write /sys/devices/system/cpu/cpufreq/interactive/hispeed_freq 996000
++    write /sys/devices/system/cpu/cpufreq/interactive/go_hispeed_load 55
++    write /sys/devices/system/cpu/cpufreq/interactive/target_loads "55 792000:65 996000:75"
++    write /sys/devices/system/cpu/cpufreq/interactive/above_hispeed_delay 10000
++    write /sys/devices/system/cpu/cpufreq/interactive/min_sample_time 60000
++    write /sys/devices/system/cpu/cpufreq/interactive/timer_rate 15000
++    write /sys/devices/system/cpu/cpufreq/interactive/boostpulse_duration 200000
 diff --git a/device/ridi/e70q10/lite_launcher/Android.mk b/device/ridi/e70q10/lite_launcher/Android.mk
 new file mode 100644
 index 0000000..711fa24
@@ -69407,10 +69452,10 @@ index 0000000..fbd446d
 +include $(BUILD_SHARED_LIBRARY)
 diff --git a/device/ridi/e70q10/power/power_e70q10.c b/device/ridi/e70q10/power/power_e70q10.c
 new file mode 100644
-index 0000000..82942a7
+index 0000000..9e94650
 --- /dev/null
 +++ b/device/ridi/e70q10/power/power_e70q10.c
-@@ -0,0 +1,183 @@
+@@ -0,0 +1,188 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -69433,6 +69478,7 @@ index 0000000..82942a7
 +#define CPU_MIN_FREQ_PATH "/sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq"
 +#define INTERACTIVE_DIR "/sys/devices/system/cpu/cpufreq/interactive/"
 +#define CPU_PROFILE_PROP "persist.ridi.epd.cpu_profile"
++#define ACTIVE_CPU_PROFILE_PROP "sys.ridi.epd.active_cpu_profile"
 +#define INTERACTION_THROTTLE_NS (50LL * 1000LL * 1000LL)
 +
 +static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -69484,7 +69530,11 @@ index 0000000..82942a7
 +}
 +
 +static void apply_active_profile_locked(void) {
-+    int profile = g_low_power ? 0 : clamp_int(property_get_int32(CPU_PROFILE_PROP, 1), 0, 2);
++    int active = property_get_int32(ACTIVE_CPU_PROFILE_PROP, -1);
++    int resolved = (active >= 0 && active <= 2)
++            ? active
++            : clamp_int(property_get_int32(CPU_PROFILE_PROP, 1), 0, 2);
++    int profile = g_low_power ? 0 : resolved;
 +    if (profile == 0) {
 +        sysfs_write(CPU_MIN_FREQ_PATH, "396000");
 +        sysfs_write(INTERACTIVE_DIR "hispeed_freq", "792000");
@@ -72718,10 +72768,10 @@ index 16aec8b8..347158e2 100644
          // that neither invalidate Views nor use the RIDI waveform API.
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
 new file mode 100644
-index 00000000..640a8eba
+index 00000000..3abfe330
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
-@@ -0,0 +1,1072 @@
+@@ -0,0 +1,1151 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72776,10 +72826,13 @@ index 00000000..640a8eba
 +            "com.android.settings.ridi.ACTION_FULL_REFRESH";
 +    private static final String ACTION_SET_REFRESH_DELAY =
 +            "com.android.settings.ridi.ACTION_SET_REFRESH_DELAY";
++    private static final String ACTION_SET_APP_CPU_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_APP_CPU_PROFILE";
 +    private static final String EXTRA_REFRESH_DELAY = "delay";
 +
 +    private static final String SETTING_GLOBAL_PROFILE = "ridi_eink_global_profile";
 +    private static final String SETTING_APP_PROFILES = "ridi_eink_app_profiles";
++    private static final String SETTING_APP_CPU_PROFILES = "ridi_app_cpu_profiles";
 +    private static final String SETTING_AUTO_REFRESH = "ridi_auto_full_refresh_count";
 +    private static final String SETTING_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
 +    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
@@ -72810,6 +72863,8 @@ index 00000000..640a8eba
 +    private static final int[] TEXT_BOLD_STEPS = {-1, 0, 1, 2, 3};
 +    private static final String[] TEXT_BOLD_LABELS = {"기본", "0", "1", "2", "3"};
 +    private static final int[] DPI_STEPS = {0, 200, 240, 280, 300, 320, 360};
++    private static final int[] CPU_STEPS = {-1, 0, 1, 2};
++    private static final String[] CPU_LABELS = {"기본", "절전", "균형", "고성능"};
 +
 +    private static final int COLOR_PRIMARY_TEXT = 0xFF111111;
 +    private static final int COLOR_LABEL_TEXT = 0xFF222222;
@@ -72836,6 +72891,7 @@ index 00000000..640a8eba
 +    private final int[] mProfile = new int[8];
 +    private int mInitialDpi;
 +    private int mRefreshDelay = 800;
++    private int mAppCpuProfile = -1;
 +
 +    private TextView mScopeAppBtn;
 +    private TextView mScopeGlobalBtn;
@@ -72859,6 +72915,9 @@ index 00000000..640a8eba
 +    private LinearLayout mDpiTile;
 +    private TextView mDpiLabelView;
 +    private TextView mDpiVal;
++    private LinearLayout mCpuTile;
++    private TextView mCpuLabelView;
++    private TextView mCpuVal;
 +
 +    private TextView mRestartBtn;
 +    private LinearLayout mRootLayout;
@@ -73180,11 +73239,20 @@ index 00000000..640a8eba
 +            final TextView[] labelHolder = new TextView[1];
 +            mDpiTile = makeTapTile("앱 DPI", mDpiVal, labelHolder, () -> cycleDpi());
 +            mDpiLabelView = labelHolder[0];
-+            tileRow.addView(mDpiTile, weightedParams(0));
++            tileRow.addView(mDpiTile, weightedParams(p5));
++
++            mCpuVal = new TextView(mContext);
++            final TextView[] cpuLabelHolder = new TextView[1];
++            mCpuTile = makeTapTile("앱 CPU", mCpuVal, cpuLabelHolder, () -> cycleAppCpu());
++            mCpuLabelView = cpuLabelHolder[0];
++            tileRow.addView(mCpuTile, weightedParams(0));
 +        } else {
 +            mDpiTile = null;
 +            mDpiLabelView = null;
 +            mDpiVal = null;
++            mCpuTile = null;
++            mCpuLabelView = null;
++            mCpuVal = null;
 +        }
 +        mAdvancedContainer.addView(tileRow);
 +
@@ -73268,6 +73336,10 @@ index 00000000..640a8eba
 +        }
 +        if (mAppScopeEligible && mEditingApp && mProfile[7] > 0) {
 +            appendSummaryToken(sb, "DPI " + mProfile[7]);
++        }
++        if (mAppScopeEligible && mEditingApp && mAppCpuProfile >= 0) {
++            final int cIdx = findNearestStepIndex(CPU_STEPS, mAppCpuProfile);
++            appendSummaryToken(sb, "CPU " + CPU_LABELS[cIdx]);
 +        }
 +        return sb.toString();
 +    }
@@ -73426,6 +73498,26 @@ index 00000000..640a8eba
 +        saveAndApply(false);
 +    }
 +
++    private void cycleAppCpu() {
++        if (!mAppScopeEligible) {
++            return;
++        }
++        if (!mEditingApp) {
++            Toast.makeText(mContext, "앱 개별 탭에서만 변경 가능합니다", Toast.LENGTH_SHORT).show();
++            return;
++        }
++        final int idx = findNearestStepIndex(CPU_STEPS, mAppCpuProfile);
++        final int next = CPU_STEPS[(idx + 1) % CPU_STEPS.length];
++        mAppCpuProfile = next;
++        final Intent intent = new Intent(ACTION_SET_APP_CPU_PROFILE);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        intent.putExtra("pkg", mFgPkg);
++        intent.putExtra("profile", next);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++        refreshUi();
++    }
++
 +    private void resetCurrentScope() {
 +        final Intent intent = new Intent(ACTION_SET_EINK_PROFILE);
 +        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
@@ -73437,6 +73529,13 @@ index 00000000..640a8eba
 +
 +        if (mEditingApp) {
 +            loadGlobalInto(mProfile);
++            mAppCpuProfile = -1;
++            final Intent cpuIntent = new Intent(ACTION_SET_APP_CPU_PROFILE);
++            cpuIntent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++            cpuIntent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++            cpuIntent.putExtra("pkg", mFgPkg);
++            cpuIntent.putExtra("profile", -1);
++            mContext.sendBroadcastAsUser(cpuIntent, UserHandle.CURRENT);
 +        } else {
 +            System.arraycopy(new int[]{0, 0, 0, 0, 5, 0, -1, 0}, 0, mProfile, 0, 8);
 +        }
@@ -73519,6 +73618,12 @@ index 00000000..640a8eba
 +                    : (mProfile[7] <= 0 ? "기본" : Integer.toString(mProfile[7])));
 +            styleTapTile(mDpiTile, mDpiLabelView, mDpiVal, dpiEnabled && mProfile[7] > 0, dpiEnabled);
 +        }
++        if (mCpuTile != null && mCpuVal != null) {
++            final boolean cpuEnabled = mEditingApp && mAppScopeEligible;
++            final int cpuIdx = findNearestStepIndex(CPU_STEPS, mAppCpuProfile);
++            mCpuVal.setText(!cpuEnabled ? "앱 전용" : CPU_LABELS[cpuIdx]);
++            styleTapTile(mCpuTile, mCpuLabelView, mCpuVal, cpuEnabled && mAppCpuProfile >= 0, cpuEnabled);
++        }
 +
 +        if (mRestartBtn != null) {
 +            final boolean showRestart = mAppScopeEligible && mEditingApp && mProfile[7] != mInitialDpi;
@@ -73530,9 +73635,11 @@ index 00000000..640a8eba
 +
 +    private void loadWorkingProfile() {
 +        loadGlobalInto(mProfile);
++        mAppCpuProfile = -1;
 +        if (!mEditingApp || !mAppScopeEligible) {
 +            return;
 +        }
++        mAppCpuProfile = loadAppCpuProfile(mFgPkg);
 +        final String appsRaw = Settings.System.getStringForUser(
 +                mContext.getContentResolver(), SETTING_APP_PROFILES, UserHandle.USER_CURRENT);
 +        if (appsRaw == null || appsRaw.trim().isEmpty()) {
@@ -73546,6 +73653,28 @@ index 00000000..640a8eba
 +                break;
 +            }
 +        }
++    }
++
++    private int loadAppCpuProfile(String pkg) {
++        final String raw = Settings.System.getStringForUser(
++                mContext.getContentResolver(), SETTING_APP_CPU_PROFILES, UserHandle.USER_CURRENT);
++        if (raw == null || raw.trim().isEmpty()) {
++            return -1;
++        }
++        for (String entry : raw.split(";")) {
++            final int eq = entry.indexOf('=');
++            if (eq <= 0 || eq >= entry.length() - 1) {
++                continue;
++            }
++            if (pkg.equals(entry.substring(0, eq).trim())) {
++                try {
++                    return clamp(Integer.parseInt(entry.substring(eq + 1).trim()), 0, 2);
++                } catch (NumberFormatException ignored) {
++                    return -1;
++                }
++            }
++        }
++        return -1;
 +    }
 +
 +    private void loadGlobalInto(int[] out) {
@@ -73796,10 +73925,10 @@ index 00000000..640a8eba
 +}
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
 new file mode 100644
-index 00000000..cee4d78e
+index 00000000..6ec1d1c7
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderTopQuickBarController.java
-@@ -0,0 +1,2861 @@
+@@ -0,0 +1,2980 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -73911,18 +74040,24 @@ index 00000000..cee4d78e
 +            "com.android.settings.ridi.ACTION_SLEEP_NOW";
 +    private static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
++    private static final String ACTION_SET_APP_CPU_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_APP_CPU_PROFILE";
 +    private static final String ACTION_TOGGLE_NAV_AUTO_HIDE =
 +            "com.android.settings.ridi.ACTION_TOGGLE_NAV_AUTO_HIDE";
 +    private static final String EXTRA_CPU_PROFILE = "profile";
++    private static final String EXTRA_EINK_PKG = "pkg";
 +
 +    private static final String SETTING_NAV_ALWAYS_VISIBLE = "ridi_nav_bar_always_visible";
 +    private static final String SETTING_FRONTLIGHT_LEVEL = "ridi_frontlight_level";
 +    private static final String SETTING_FRONTLIGHT_COLOR = "ridi_frontlight_color";
 +    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
++    private static final String SETTING_APP_CPU_PROFILES = "ridi_app_cpu_profiles";
 +    private static final String SETTING_EINK_GLOBAL_PROFILE = "ridi_eink_global_profile";
 +    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
 +
++    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
 +    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
++    private static final String PROP_ACTIVE_CPU_PROFILE = "sys.ridi.epd.active_cpu_profile";
 +    private static final String PROP_ACTIVE_MODE = "sys.ridi.epd.active_mode";
 +    private static final String PROP_DARK_ENHANCE = "sys.ridi.epd.dark_enhance";
 +    private static final String PROP_LIGHT_FILTER = "sys.ridi.epd.light_filter";
@@ -74040,6 +74175,9 @@ index 00000000..cee4d78e
 +    private int mColor;
 +    private int mMaxColor;
 +    private int mCpuProfile = 1;
++    private String mFgPkg = "";
++    private boolean mFgAppCpuEligible;
++    private int mAppCpuProfile = -1;
 +    private int mActiveEinkMode;
 +    private int mDarkEnhance;
 +    private int mLightFilter;
@@ -74377,11 +74515,21 @@ index 00000000..cee4d78e
 +        gridRow1.addView(mTileRot.root, weightedParams(p8));
 +
 +        mTileCpu = makeEinkTile("CPU", ICON_CPU, v -> {
-+            cycleCpuProfile();
++            if (mFgAppCpuEligible) {
++                final int next = mAppCpuProfile < 0 ? 0
++                        : (mAppCpuProfile >= 2 ? -1 : mAppCpuProfile + 1);
++                setAppCpuProfile(mFgPkg, next, false);
++            } else {
++                cycleCpuProfile();
++            }
 +            rescheduleAutoHide();
 +        }, v -> {
 +            dismissImmediate();
-+            showCpuProfileDialog();
++            if (mFgAppCpuEligible) {
++                showAppCpuProfileDialog(mFgPkg);
++            } else {
++                showCpuProfileDialog();
++            }
 +            return true;
 +        });
 +        gridRow1.addView(mTileCpu.root, weightedParams(0));
@@ -74650,6 +74798,7 @@ index 00000000..cee4d78e
 +                SETTING_FRONTLIGHT_LEVEL,
 +                SETTING_FRONTLIGHT_COLOR,
 +                SETTING_CPU_PROFILE,
++                SETTING_APP_CPU_PROFILES,
 +                SETTING_EINK_GLOBAL_PROFILE,
 +                SETTING_REFRESH_WAVEFORM,
 +                SETTING_NAV_ALWAYS_VISIBLE,
@@ -74718,6 +74867,10 @@ index 00000000..cee4d78e
 +                    cr, SETTING_CPU_PROFILE, 1, UserHandle.USER_CURRENT);
 +        }
 +        mCpuProfile = clamp(cpu, 0, 2);
++
++        mFgPkg = SystemProperties.get(PROP_FG_PKG, "").trim();
++        mFgAppCpuEligible = isPerAppCpuEligible(mFgPkg);
++        mAppCpuProfile = mFgAppCpuEligible ? lookupAppCpuProfile(cr, mFgPkg) : -1;
 +
 +        mActiveEinkMode = clamp(SystemProperties.getInt(PROP_ACTIVE_MODE, 0), 0, 5);
 +        mDarkEnhance = clamp(SystemProperties.getInt(PROP_DARK_ENHANCE, 0), 0, 5);
@@ -74864,8 +75017,13 @@ index 00000000..cee4d78e
 +            styleEinkTile(mTileRot, mAutoRotate || isLand);
 +        }
 +        if (mTileCpu != null) {
-+            mTileCpu.value.setText(CPU_PROFILE_SHORT[clamp(mCpuProfile, 0, 2)]);
-+            styleEinkTile(mTileCpu, mCpuProfile != 1);
++            if (mFgAppCpuEligible && mAppCpuProfile >= 0) {
++                mTileCpu.value.setText(CPU_PROFILE_SHORT[clamp(mAppCpuProfile, 0, 2)] + " · 앱");
++                styleEinkTile(mTileCpu, true);
++            } else {
++                mTileCpu.value.setText(CPU_PROFILE_SHORT[clamp(mCpuProfile, 0, 2)]);
++                styleEinkTile(mTileCpu, mCpuProfile != 1);
++            }
 +        }
 +        if (mTileNavHide != null) {
 +            mTileNavHide.value.setText(mNavAutoHide ? "숨김" : "고정");
@@ -75300,8 +75458,29 @@ index 00000000..cee4d78e
 +        sendSettingsQuickAction(ACTION_SET_CPU_PROFILE, EXTRA_CPU_PROFILE, target);
 +        refreshTilesAndBrightnessUi();
 +        if (showToast) {
-+            Toast.makeText(mContext, "CPU 모드: " + CPU_PROFILE_SHORT[target],
++            Toast.makeText(mContext, "전체 CPU 모드: " + CPU_PROFILE_SHORT[target],
 +                    Toast.LENGTH_SHORT).show();
++        }
++    }
++
++    private void setAppCpuProfile(String pkg, int mode, boolean showToast) {
++        if (pkg == null || pkg.isEmpty()) {
++            return;
++        }
++        final int target = (mode >= 0 && mode <= 2) ? mode : -1;
++        mAppCpuProfile = target;
++        final Intent intent = new Intent(ACTION_SET_APP_CPU_PROFILE);
++        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
++        intent.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
++        intent.putExtra(EXTRA_EINK_PKG, pkg);
++        intent.putExtra(EXTRA_CPU_PROFILE, target);
++        mContext.sendBroadcastAsUser(intent, UserHandle.CURRENT);
++        refreshTilesAndBrightnessUi();
++        if (showToast) {
++            final String msg = target < 0
++                    ? "앱 CPU: 기본값(" + CPU_PROFILE_SHORT[mCpuProfile] + ")"
++                    : ("앱 CPU: " + CPU_PROFILE_SHORT[target]);
++            Toast.makeText(mContext, msg, Toast.LENGTH_SHORT).show();
 +        }
 +    }
 +
@@ -75309,7 +75488,7 @@ index 00000000..cee4d78e
 +        final int current = clamp(SystemProperties.getInt(PROP_CPU_PROFILE, mCpuProfile), 0, 2);
 +        final AlertDialog dialog = new AlertDialog.Builder(
 +                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-+                .setTitle("CPU 성능 모드")
++                .setTitle("전체 기본 CPU 모드")
 +                .setSingleChoiceItems(CPU_PROFILE_LABELS, current, (d, which) -> {
 +                    setCpuProfile(which, true);
 +                    d.dismiss();
@@ -75317,6 +75496,75 @@ index 00000000..cee4d78e
 +                .setNegativeButton(android.R.string.cancel, null)
 +                .create();
 +        presentEinkDialog(dialog);
++    }
++
++    private void showAppCpuProfileDialog(String pkg) {
++        final CharSequence appLabel = resolvePackageLabel(pkg);
++        final String[] options = {
++                "전체 기본값 사용 (" + CPU_PROFILE_SHORT[clamp(mCpuProfile, 0, 2)] + ")",
++                CPU_PROFILE_LABELS[0],
++                CPU_PROFILE_LABELS[1],
++                CPU_PROFILE_LABELS[2]
++        };
++        final int checked = mAppCpuProfile >= 0 ? (mAppCpuProfile + 1) : 0;
++        final AlertDialog dialog = new AlertDialog.Builder(
++                mContext, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
++                .setTitle(appLabel + " · CPU 모드")
++                .setSingleChoiceItems(options, checked, (d, which) -> {
++                    setAppCpuProfile(pkg, which == 0 ? -1 : (which - 1), true);
++                    d.dismiss();
++                })
++                .setNeutralButton("전체 기본 CPU", (d, w) -> showCpuProfileDialog())
++                .setNegativeButton(android.R.string.cancel, null)
++                .create();
++        presentEinkDialog(dialog);
++    }
++
++    private boolean isPerAppCpuEligible(String pkg) {
++        if (pkg == null || pkg.isEmpty()
++                || "android".equals(pkg)
++                || "com.android.systemui".equals(pkg)
++                || "com.android.settings".equals(pkg)
++                || "com.ridi.litelauncher".equals(pkg)
++                || "com.ridi.paperlauncher".equals(pkg)
++                || "com.android.launcher3".equals(pkg)
++                || pkg.startsWith("com.android.providers.")) {
++            return false;
++        }
++        try {
++            final Intent homeIntent = new Intent(Intent.ACTION_MAIN)
++                    .addCategory(Intent.CATEGORY_HOME);
++            final ResolveInfo homeInfo = mContext.getPackageManager()
++                    .resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
++            if (homeInfo != null && homeInfo.activityInfo != null
++                    && pkg.equals(homeInfo.activityInfo.packageName)) {
++                return false;
++            }
++        } catch (RuntimeException ignored) {
++        }
++        return true;
++    }
++
++    private static int lookupAppCpuProfile(ContentResolver cr, String pkg) {
++        final String raw = Settings.System.getStringForUser(
++                cr, SETTING_APP_CPU_PROFILES, UserHandle.USER_CURRENT);
++        if (raw == null || raw.trim().isEmpty()) {
++            return -1;
++        }
++        for (String entry : raw.split(";")) {
++            final int eq = entry.indexOf('=');
++            if (eq <= 0 || eq >= entry.length() - 1) {
++                continue;
++            }
++            if (pkg.equals(entry.substring(0, eq).trim())) {
++                try {
++                    return clamp(Integer.parseInt(entry.substring(eq + 1).trim()), 0, 2);
++                } catch (NumberFormatException ignored) {
++                    return -1;
++                }
++            }
++        }
++        return -1;
 +    }
 +
 +    private void cleanBackgroundMemory() {
@@ -76663,10 +76911,10 @@ index 00000000..cee4d78e
 +}
 diff --git a/frameworks/base/services/core/java/com/android/server/ridi/RidiEinkProfileManager.java b/frameworks/base/services/core/java/com/android/server/ridi/RidiEinkProfileManager.java
 new file mode 100644
-index 00000000..912c519b
+index 00000000..7116f584
 --- /dev/null
 +++ b/frameworks/base/services/core/java/com/android/server/ridi/RidiEinkProfileManager.java
-@@ -0,0 +1,254 @@
+@@ -0,0 +1,297 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -76702,9 +76950,13 @@ index 00000000..912c519b
 +
 +    public static final String SETTING_GLOBAL_PROFILE = "ridi_eink_global_profile";
 +    public static final String SETTING_APP_PROFILES = "ridi_eink_app_profiles";
++    public static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
++    public static final String SETTING_APP_CPU_PROFILES = "ridi_app_cpu_profiles";
 +    private static final String SETTING_AUTO_REFRESH = "ridi_auto_full_refresh_count";
 +
 +    private static final String PROP_FG_PKG = "sys.ridi.epd.fg_pkg";
++    private static final String PROP_GLOBAL_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
++    private static final String PROP_ACTIVE_CPU_PROFILE = "sys.ridi.epd.active_cpu_profile";
 +    private static final String PROP_ACTIVE_MODE = "sys.ridi.epd.active_mode";
 +    private static final String PROP_DARK_ENHANCE = "sys.ridi.epd.dark_enhance";
 +    private static final String PROP_LIGHT_FILTER = "sys.ridi.epd.light_filter";
@@ -76730,6 +76982,8 @@ index 00000000..912c519b
 +    private static volatile String sCurrentFgPkg = "";
 +    private static volatile int[] sGlobalProfile = new int[]{0, 0, 0, 0, 5, 0, -1, 0};
 +    private static volatile Map<String, int[]> sAppProfiles = Collections.emptyMap();
++    private static volatile int sGlobalCpuProfile = 1;
++    private static volatile Map<String, Integer> sAppCpuProfiles = Collections.emptyMap();
 +
 +    private RidiEinkProfileManager() {
 +    }
@@ -76810,6 +77064,12 @@ index 00000000..912c519b
 +                        cr.registerContentObserver(
 +                                Settings.System.getUriFor(SETTING_AUTO_REFRESH),
 +                                false, observer, UserHandle.USER_ALL);
++                        cr.registerContentObserver(
++                                Settings.System.getUriFor(SETTING_CPU_PROFILE),
++                                false, observer, UserHandle.USER_ALL);
++                        cr.registerContentObserver(
++                                Settings.System.getUriFor(SETTING_APP_CPU_PROFILES),
++                                false, observer, UserHandle.USER_ALL);
 +                        sObserverRegistered = true;
 +                    }
 +                } catch (Throwable t) {
@@ -76834,6 +77094,33 @@ index 00000000..912c519b
 +                global[IDX_AUTO_REFRESH] = legacyAuto;
 +            }
 +            sGlobalProfile = global;
++
++            final int propCpu = clamp(SystemProperties.getInt(PROP_GLOBAL_CPU_PROFILE, 1), 0, 2);
++            sGlobalCpuProfile = clamp(Settings.System.getIntForUser(
++                    cr, SETTING_CPU_PROFILE, propCpu, UserHandle.USER_CURRENT), 0, 2);
++
++            final String appCpuRaw = Settings.System.getStringForUser(
++                    cr, SETTING_APP_CPU_PROFILES, UserHandle.USER_CURRENT);
++            if (appCpuRaw == null || appCpuRaw.trim().isEmpty()) {
++                sAppCpuProfiles = Collections.emptyMap();
++            } else {
++                final HashMap<String, Integer> parsedCpu = new HashMap<>();
++                for (String entry : appCpuRaw.split(";")) {
++                    final int eq = entry.indexOf('=');
++                    if (eq <= 0 || eq >= entry.length() - 1) {
++                        continue;
++                    }
++                    final String pkg = entry.substring(0, eq).trim();
++                    final String valStr = entry.substring(eq + 1).trim();
++                    if (!pkg.isEmpty() && !valStr.isEmpty()) {
++                        try {
++                            parsedCpu.put(pkg, clamp(Integer.parseInt(valStr), 0, 2));
++                        } catch (NumberFormatException ignored) {
++                        }
++                    }
++                }
++                sAppCpuProfiles = Collections.unmodifiableMap(parsedCpu);
++            }
 +
 +            final String appsRaw = Settings.System.getStringForUser(
 +                    cr, SETTING_APP_PROFILES, UserHandle.USER_CURRENT);
@@ -76873,6 +77160,10 @@ index 00000000..912c519b
 +        setPropIfChanged(PROP_ANIM_FILTER, Integer.toString(profile[IDX_ANIM_FILTER]));
 +        setPropIfChanged(PROP_TEXT_BOLD, Integer.toString(profile[IDX_TEXT_BOLD]));
 +        setPropIfChanged(PROP_REFRESH_WAVEFORM, mapCleanupWaveform(profile[IDX_MODE]));
++
++        final Integer appCpu = !pkg.isEmpty() ? sAppCpuProfiles.get(pkg) : null;
++        final int activeCpu = appCpu != null ? clamp(appCpu, 0, 2) : sGlobalCpuProfile;
++        setPropIfChanged(PROP_ACTIVE_CPU_PROFILE, Integer.toString(activeCpu));
 +    }
 +
 +    private static String mapCleanupWaveform(int mode) {
@@ -77011,7 +77302,7 @@ index b587a16..fb89307 100644
  
  EGL_ENTRY(EGLuint64NV, eglGetSystemTimeFrequencyNV, void)
 diff --git a/packages/apps/Settings/AndroidManifest.xml b/packages/apps/Settings/AndroidManifest.xml
-index d574348..3f2248c 100644
+index d574348..79e2451 100644
 --- a/packages/apps/Settings/AndroidManifest.xml
 +++ b/packages/apps/Settings/AndroidManifest.xml
 @@ -46,6 +46,7 @@
@@ -77065,7 +77356,7 @@ index d574348..3f2248c 100644
  
          <receiver android:name=".ridi.RidiFrontlightBootReceiver"
                  android:exported="true">
-@@ -169,6 +193,23 @@
+@@ -169,6 +193,24 @@
              </intent-filter>
          </receiver>
  
@@ -77076,6 +77367,7 @@ index d574348..3f2248c 100644
 +                <action android:name="com.android.settings.ridi.ACTION_FULL_REFRESH" />
 +                <action android:name="com.android.settings.ridi.ACTION_SLEEP_NOW" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_CPU_PROFILE" />
++                <action android:name="com.android.settings.ridi.ACTION_SET_APP_CPU_PROFILE" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM" />
 +                <action android:name="com.android.settings.ridi.ACTION_SET_EINK_PROFILE" />
 +                <action android:name="com.android.settings.ridi.ACTION_OPEN_EINK_CENTER" />
@@ -78983,10 +79275,10 @@ index 971b286..58bfd29 100644
              throw new IllegalArgumentException("Unknown method: " + method);
          }
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..96e4a7b 100644
+index 6d48c45..97ce656 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -6,40 +6,158 @@
+@@ -6,40 +6,160 @@
  package com.android.settings.ridi;
  
  import android.app.Activity;
@@ -79068,6 +79360,7 @@ index 6d48c45..96e4a7b 100644
 +            "매우 진하게 (최대 굵기)"
 +    };
 +    private static final String CPU_PROFILE_PROPERTY = "persist.ridi.epd.cpu_profile";
++    private static final String[] CPU_PROFILE_SHORT = {"절전", "균형", "고성능"};
 +    private static final String[] CPU_PROFILE_LABELS = {
 +            "절전 (배터리 우선 · 396~996MHz)",
 +            "균형 (기본 · 빠른 반응 + 대기 절전)",
@@ -79094,6 +79387,7 @@ index 6d48c45..96e4a7b 100644
 +    private static final int SUB_NAV_ORDER = 3;
 +    private static final int SUB_DEVICE_RESET = 4;
 +    private static final int SUB_REFRESH = 5;
++    private static final int SUB_APP_CPU = 6;
 +
 +    private static final String PREFS_APP_OPT = "ridi_app_dexopt_modes";
 +    private static final String[] CORE_UI_PACKAGES = {
@@ -79145,7 +79439,7 @@ index 6d48c45..96e4a7b 100644
  
      @Override
      protected void onCreate(Bundle savedInstanceState) {
-@@ -48,6 +166,11 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -48,6 +168,11 @@ public class RidiReaderSettingsActivity extends Activity {
          setContentView(R.layout.ridi_reader_settings);
          initBatteryPercentDefault();
          mList = findViewById(R.id.settings_list);
@@ -79157,7 +79451,7 @@ index 6d48c45..96e4a7b 100644
          mTabs = new TextView[] {
                  findViewById(R.id.tab_display),
                  findViewById(R.id.tab_network),
-@@ -61,24 +184,201 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -61,24 +186,204 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -79265,7 +79559,8 @@ index 6d48c45..96e4a7b 100644
 +                RidiQuickActionReceiver.SETTING_AUTO_REFRESH_DELAY,
 +                "ridi_frontlight_level",
 +                "ridi_frontlight_color",
-+                "ridi_cpu_profile"
++                "ridi_cpu_profile",
++                RidiQuickActionReceiver.SETTING_APP_CPU_PROFILES
 +        };
 +        for (String key : keys) {
 +            cr.registerContentObserver(
@@ -79294,6 +79589,8 @@ index 6d48c45..96e4a7b 100644
 +            mAdapter.replace(deviceResetItems());
 +        } else if (mSubPage == SUB_REFRESH) {
 +            mAdapter.replace(refreshSettingsItems());
++        } else if (mSubPage == SUB_APP_CPU) {
++            mAdapter.replace(appCpuItems());
 +        } else {
 +            mAdapter.replace(itemsForTab(mCurrentTab));
 +        }
@@ -79360,7 +79657,7 @@ index 6d48c45..96e4a7b 100644
          for (int i = 0; i < mTabs.length; i++) {
              mTabs[i].setBackgroundResource(i == tab
                      ? R.drawable.ridi_tab_selected : android.R.color.white);
-@@ -89,24 +389,29 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -89,24 +394,29 @@ public class RidiReaderSettingsActivity extends Activity {
          } else {
              mAdapter.replace(itemsForTab(tab));
          }
@@ -79395,7 +79692,7 @@ index 6d48c45..96e4a7b 100644
                                  "켜져 있었을 때만 화면을 켜면 다시 켜기",
                                  Settings.System.getInt(getContentResolver(),
                                          "ridi_wifi_off_during_sleep", 1) != 0, () -> {
-@@ -116,7 +421,8 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -116,7 +426,8 @@ public class RidiReaderSettingsActivity extends Activity {
                                              "ridi_wifi_off_during_sleep", enabled == 0 ? 1 : 0);
                                      showTab(TAB_NETWORK);
                                  }),
@@ -79405,7 +79702,7 @@ index 6d48c45..96e4a7b 100644
                                  timeFormatSummary(), is24HourFormat(),
                                  this::toggleTimeFormat),
                          item(R.drawable.ridi_icon_date, "날짜 및 시간",
-@@ -125,9 +431,17 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -125,9 +436,17 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_APPS:
                  return new Item[] {
@@ -79423,7 +79720,7 @@ index 6d48c45..96e4a7b 100644
                          item(R.drawable.ridi_icon_storage, "저장소",
                                  "내부 저장소와 SD 카드",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_STORAGE)),
-@@ -137,54 +451,97 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -137,54 +456,99 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_DEVICE:
                  return new Item[] {
@@ -79433,6 +79730,8 @@ index 6d48c45..96e4a7b 100644
 +                                this::showButtonSettings),
 +                        item(R.drawable.ridi_icon_speed, "CPU 성능 모드",
 +                                cpuProfileSummary(), this::pickCpuProfile),
++                        item(R.drawable.ridi_icon_speed, "앱별 CPU 성능 모드",
++                                appCpuProfileSummary(), () -> showAppCpuSettings(true)),
 +                        item(R.drawable.ridi_icon_memory, "메모리 정리",
 +                                memoryCleanupSummary(),
 +                                this::confirmCleanMemory),
@@ -79543,7 +79842,7 @@ index 6d48c45..96e4a7b 100644
                  };
          }
      }
-@@ -213,8 +570,18 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -213,8 +577,18 @@ public class RidiReaderSettingsActivity extends Activity {
      }
  
      private String frontlightSummary() {
@@ -79564,7 +79863,7 @@ index 6d48c45..96e4a7b 100644
      }
  
      /**
-@@ -260,7 +627,8 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -260,7 +634,8 @@ public class RidiReaderSettingsActivity extends Activity {
      private String navBarTimeoutSummary() {
          return (RidiBarSettings.isAlwaysVisible(getContentResolver())
                  ? "전체화면에서 쓸어올린 뒤 " : "쓸어올린 뒤 ")
@@ -79574,7 +79873,7 @@ index 6d48c45..96e4a7b 100644
      }
  
      private int getScreenTimeoutMillis() {
-@@ -283,7 +651,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -283,7 +658,7 @@ public class RidiReaderSettingsActivity extends Activity {
                  checked = i;
              }
          }
@@ -79583,7 +79882,7 @@ index 6d48c45..96e4a7b 100644
                  .setTitle("슬립 모드 타이머")
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      Settings.System.putInt(getContentResolver(),
-@@ -292,8 +660,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -292,8 +667,7 @@ public class RidiReaderSettingsActivity extends Activity {
                      dialog.dismiss();
                      showTab(TAB_DISPLAY);
                  })
@@ -79593,7 +79892,7 @@ index 6d48c45..96e4a7b 100644
      }
  
      private void pickNavBarTimeout() {
-@@ -310,15 +677,14 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -310,15 +684,14 @@ public class RidiReaderSettingsActivity extends Activity {
                  break;
              }
          }
@@ -79613,10 +79912,19 @@ index 6d48c45..96e4a7b 100644
      }
  
      /**
-@@ -375,8 +741,987 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,69 +748,1995 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
+-    private void confirmReboot() {
+-        new AlertDialog.Builder(this)
+-                .setTitle("재부팅")
+-                .setMessage("기기를 다시 시작할까요?")
+-                .setNegativeButton(android.R.string.cancel, null)
+-                .setPositiveButton("재부팅", (dialog, which) -> {
+-                    final PowerManager power = getSystemService(PowerManager.class);
+-                    if (power != null) {
+-                        power.reboot(null);
 +    private int getAutoRefreshCount() {
 +        return Settings.System.getInt(getContentResolver(),
 +                KEY_AUTO_REFRESH_COUNT, DEFAULT_AUTO_REFRESH_COUNT);
@@ -79693,17 +80001,30 @@ index 6d48c45..96e4a7b 100644
 +                    final String fg = SystemProperties.get("sys.ridi.epd.fg_pkg", "").trim();
 +                    if (fg.isEmpty() || !appMap.containsKey(fg)) {
 +                        RidiQuickActionReceiver.applyEinkProperties(global);
-+                    }
+                     }
 +                    dialog.dismiss();
 +                    refreshCurrentView(false);
-+                })
+                 })
+-                .show();
 +                .setNegativeButton(android.R.string.cancel, null));
-+    }
-+
+     }
+ 
+-    private static final class Item {
+-        final int icon;
+-        final String title;
+-        final String summary;
+-        final Boolean checked;
+-        final Runnable action;
 +    private static int clampIndex(int v, int max) {
 +        return v < 0 ? 0 : (v > max ? max : v);
 +    }
-+
+ 
+-        Item(int icon, String title, String summary, Boolean checked, Runnable action) {
+-            this.icon = icon;
+-            this.title = title;
+-            this.summary = summary;
+-            this.checked = checked;
+-            this.action = action;
 +    private int getAutoRefreshDelay() {
 +        return Settings.System.getInt(getContentResolver(),
 +                KEY_AUTO_REFRESH_DELAY, DEFAULT_AUTO_REFRESH_DELAY);
@@ -79727,7 +80048,7 @@ index 6d48c45..96e4a7b 100644
 +        int checked = 0;
 +        for (int i = 0; i < AUTO_POWER_OFF_HOURS.length; i++) {
 +            if (AUTO_POWER_OFF_HOURS[i] == current) checked = i;
-+        }
+         }
 +        showEinkDialog(new AlertDialog.Builder(this)
 +                .setTitle("자동 전원 끄기")
 +                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
@@ -79737,8 +80058,13 @@ index 6d48c45..96e4a7b 100644
 +                    showTab(TAB_DEVICE);
 +                })
 +                .setNegativeButton(android.R.string.cancel, null));
-+    }
-+
+     }
+ 
+-    private final class ItemAdapter extends ArrayAdapter<Item> {
+-        ItemAdapter(Item[] items) {
+-            super(RidiReaderSettingsActivity.this, R.layout.ridi_setting_row);
+-            setNotifyOnChange(false);
+-            addAll(items);
 +    private boolean isHighTextContrastEnabled() {
 +        return Settings.Secure.getInt(getContentResolver(),
 +                Settings.Secure.ACCESSIBILITY_HIGH_TEXT_CONTRAST_ENABLED, 0) != 0;
@@ -79757,9 +80083,14 @@ index 6d48c45..96e4a7b 100644
 +            return Math.max(0, Math.min(HIGH_CONTRAST_BOLDNESS_LABELS.length - 1, val));
 +        } catch (RuntimeException ignored) {
 +            return 1;
-+        }
+         }
 +    }
-+
+ 
+-        void replace(Item[] items) {
+-            setNotifyOnChange(false);
+-            clear();
+-            addAll(items);
+-            notifyDataSetChanged();
 +    private String highContrastBoldnessSummary() {
 +        final String level = HIGH_CONTRAST_BOLDNESS_LABELS[getHighContrastBoldness()];
 +        return isHighTextContrastEnabled()
@@ -79794,9 +80125,20 @@ index 6d48c45..96e4a7b 100644
 +            return Math.max(0, Math.min(CPU_PROFILE_LABELS.length - 1, val));
 +        } catch (RuntimeException ignored) {
 +            return 1;
-+        }
+         }
 +    }
-+
+ 
+-        @Override
+-        public View getView(int position, View convertView, ViewGroup parent) {
+-            final View row = convertView != null ? convertView
+-                    : LayoutInflater.from(getContext()).inflate(
+-                            R.layout.ridi_setting_row, parent, false);
+-            final Item item = getItem(position);
+-            ((ImageView) row.findViewById(R.id.icon)).setImageResource(item.icon);
+-            ((TextView) row.findViewById(R.id.title)).setText(item.title);
+-            ((TextView) row.findViewById(R.id.summary)).setText(item.summary);
+-            final CheckBox toggle = row.findViewById(R.id.toggle);
+-            final View chevron = row.findViewById(R.id.chevron);
 +    private String cpuProfileSummary() {
 +        return CPU_PROFILE_LABELS[getCpuProfile()];
 +    }
@@ -79811,8 +80153,9 @@ index 6d48c45..96e4a7b 100644
 +                    } catch (RuntimeException ignored) {
 +                    }
 +                    Settings.System.putInt(getContentResolver(), "ridi_cpu_profile", which);
++                    RidiQuickActionReceiver.syncActiveCpuProfile(getContentResolver());
 +                    dialog.dismiss();
-+                    showTab(TAB_DEVICE);
++                    refreshCurrentView(false);
 +                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
@@ -80059,6 +80402,103 @@ index 6d48c45..96e4a7b 100644
 +            }
 +        }
 +        return 0;
++    }
++
++    private String appCpuProfileSummary() {
++        final java.util.Map<String, Integer> map =
++                RidiQuickActionReceiver.parseAppCpuProfilesMap(getContentResolver());
++        return map.isEmpty()
++                ? "설치된 앱마다 절전·균형·고성능 개별 지정"
++                : (map.size() + "개 앱에 개별 CPU 설정 적용 중");
++    }
++
++    private void showAppCpuSettings(boolean resetScroll) {
++        mSubPage = SUB_APP_CPU;
++        mSubReturnTab = TAB_DEVICE;
++        mCurrentTab = TAB_DEVICE;
++        mMainHeader.setVisibility(View.GONE);
++        mTabsContainer.setVisibility(View.GONE);
++        mSubBack.setText("앱별 CPU 성능 모드");
++        mSubBack.setVisibility(View.VISIBLE);
++        mSubDivider.setVisibility(View.VISIBLE);
++        mAdapter.replace(appCpuItems());
++        if (resetScroll) {
++            mList.setSelection(0);
++        }
++        RidiEinkRefresh.invalidate(getWindow().getDecorView());
++    }
++
++    private Item[] appCpuItems() {
++        final PackageManager pm = getPackageManager();
++        final ContentResolver cr = getContentResolver();
++        final int globalCpu = getCpuProfile();
++        final java.util.Map<String, Integer> cpuMap =
++                RidiQuickActionReceiver.parseAppCpuProfilesMap(cr);
++        final List<ApplicationInfo> userApps = getInstalledUserAppsSorted(pm);
++        final List<Item> items = new ArrayList<>();
++
++        items.add(headerItem("기본 설정"));
++        items.add(item(R.drawable.ridi_icon_speed, "전체 기본 CPU 모드",
++                cpuProfileSummary(), this::pickCpuProfile));
++        if (!cpuMap.isEmpty()) {
++            items.add(item(R.drawable.ridi_icon_restart, "앱별 CPU 설정 모두 초기화",
++                    cpuMap.size() + "개 앱의 개별 설정을 해제하고 기본값으로 돌립니다",
++                    () -> {
++                        Settings.System.putString(cr,
++                                RidiQuickActionReceiver.SETTING_APP_CPU_PROFILES, "");
++                        RidiQuickActionReceiver.syncActiveCpuProfile(cr);
++                        refreshCurrentView(false);
++                        Toast.makeText(this, "앱별 CPU 설정이 초기화되었습니다",
++                                Toast.LENGTH_SHORT).show();
++                    }));
++        }
++
++        items.add(headerItem("설치된 사용자 앱 (탭하여 CPU 모드 선택)"));
++        if (userApps.isEmpty()) {
++            items.add(item(R.drawable.ridi_icon_applications, "설치된 사용자 앱이 없습니다",
++                    "만화·이북 APK를 설치하면 여기에서 앱별 CPU를 설정할 수 있습니다",
++                    () -> {}));
++        } else {
++            for (ApplicationInfo app : userApps) {
++                final String label = pm.getApplicationLabel(app).toString();
++                final Integer override = cpuMap.get(app.packageName);
++                final String summary = override != null
++                        ? (CPU_PROFILE_SHORT[override] + " (앱별 설정)")
++                        : ("기본값 사용 (" + CPU_PROFILE_SHORT[globalCpu] + ")");
++                items.add(item(R.drawable.ridi_icon_applications, label, summary,
++                        () -> pickPerAppCpuProfile(app.packageName, label,
++                                override != null ? override : -1)));
++            }
++        }
++        return items.toArray(new Item[0]);
++    }
++
++    private void pickPerAppCpuProfile(String pkg, String label, int current) {
++        final int globalCpu = getCpuProfile();
++        final String[] options = {
++                "전체 기본값 사용 (" + CPU_PROFILE_SHORT[globalCpu] + ")",
++                CPU_PROFILE_LABELS[0],
++                CPU_PROFILE_LABELS[1],
++                CPU_PROFILE_LABELS[2]
++        };
++        final int checked = current >= 0 ? (current + 1) : 0;
++        showEinkDialog(new AlertDialog.Builder(this)
++                .setTitle(label + " · CPU 모드")
++                .setSingleChoiceItems(options, checked, (dialog, which) -> {
++                    final ContentResolver cr = getContentResolver();
++                    final java.util.Map<String, Integer> cpuMap =
++                            RidiQuickActionReceiver.parseAppCpuProfilesMap(cr);
++                    if (which == 0) {
++                        cpuMap.remove(pkg);
++                    } else {
++                        cpuMap.put(pkg, which - 1);
++                    }
++                    RidiQuickActionReceiver.saveAppCpuProfilesMap(cr, cpuMap);
++                    RidiQuickActionReceiver.syncActiveCpuProfile(cr);
++                    dialog.dismiss();
++                    refreshCurrentView(false);
++                })
++                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
 +    private void showAppOptimizeSettings(boolean resetScroll) {
@@ -80596,16 +81036,16 @@ index 6d48c45..96e4a7b 100644
 +        }, "RidiMemoryClean").start();
 +    }
 +
-     private void confirmReboot() {
--        new AlertDialog.Builder(this)
++    private void confirmReboot() {
 +        showEinkDialog(new AlertDialog.Builder(this)
-                 .setTitle("재부팅")
-                 .setMessage("기기를 다시 시작할까요?")
-                 .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1730,792 @@ public class RidiReaderSettingsActivity extends Activity {
-                     if (power != null) {
-                         power.reboot(null);
-                     }
++                .setTitle("재부팅")
++                .setMessage("기기를 다시 시작할까요?")
++                .setNegativeButton(android.R.string.cancel, null)
++                .setPositiveButton("재부팅", (dialog, which) -> {
++                    final PowerManager power = getSystemService(PowerManager.class);
++                    if (power != null) {
++                        power.reboot(null);
++                    }
 +                }));
 +    }
 +
@@ -80933,7 +81373,9 @@ index 6d48c45..96e4a7b 100644
 +
 +        try {
 +            SystemProperties.set(CPU_PROFILE_PROPERTY, "1");
++            SystemProperties.set("sys.ridi.epd.active_cpu_profile", "1");
 +            Settings.System.putInt(cr, "ridi_cpu_profile", 1);
++            Settings.System.putString(cr, RidiQuickActionReceiver.SETTING_APP_CPU_PROFILES, "");
 +            SystemProperties.set(HIGH_CONTRAST_BOLDNESS_PROPERTY, "1");
 +            SystemProperties.set(COVER_SLEEP_PROPERTY, "true");
 +            SystemProperties.set("sys.ridi.epd.refresh_waveform",
@@ -81382,37 +81824,51 @@ index 6d48c45..96e4a7b 100644
 +                            which == 1 ? 1 : 0);
 +                    dialog.dismiss();
 +                    showButtonSettings();
-                 })
--                .show();
++                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
 +    private static Item headerItem(String title) {
 +        return new Item(true, 0, title, null, null, null);
-     }
- 
-     private static final class Item {
++    }
++
++    private static final class Item {
 +        final boolean isHeader;
-         final int icon;
-         final String title;
-         final String summary;
-@@ -397,6 +2523,12 @@ public class RidiReaderSettingsActivity extends Activity {
-         final Runnable action;
- 
-         Item(int icon, String title, String summary, Boolean checked, Runnable action) {
++        final int icon;
++        final String title;
++        final String summary;
++        final Boolean checked;
++        final Runnable action;
++
++        Item(int icon, String title, String summary, Boolean checked, Runnable action) {
 +            this(false, icon, title, summary, checked, action);
 +        }
 +
 +        Item(boolean isHeader, int icon, String title, String summary, Boolean checked,
 +                Runnable action) {
 +            this.isHeader = isHeader;
-             this.icon = icon;
-             this.title = title;
-             this.summary = summary;
-@@ -419,25 +2551,85 @@ public class RidiReaderSettingsActivity extends Activity {
-             notifyDataSetChanged();
-         }
- 
++            this.icon = icon;
++            this.title = title;
++            this.summary = summary;
++            this.checked = checked;
++            this.action = action;
++        }
++    }
++
++    private final class ItemAdapter extends ArrayAdapter<Item> {
++        ItemAdapter(Item[] items) {
++            super(RidiReaderSettingsActivity.this, R.layout.ridi_setting_row);
++            setNotifyOnChange(false);
++            addAll(items);
++        }
++
++        void replace(Item[] items) {
++            setNotifyOnChange(false);
++            clear();
++            addAll(items);
++            notifyDataSetChanged();
++        }
++
 +        @Override
 +        public int getViewTypeCount() {
 +            return 2;
@@ -81452,17 +81908,9 @@ index 6d48c45..96e4a7b 100644
 +            }
 +        }
 +
-         @Override
-         public View getView(int position, View convertView, ViewGroup parent) {
--            final View row = convertView != null ? convertView
--                    : LayoutInflater.from(getContext()).inflate(
--                            R.layout.ridi_setting_row, parent, false);
-             final Item item = getItem(position);
--            ((ImageView) row.findViewById(R.id.icon)).setImageResource(item.icon);
--            ((TextView) row.findViewById(R.id.title)).setText(item.title);
--            ((TextView) row.findViewById(R.id.summary)).setText(item.summary);
--            final CheckBox toggle = row.findViewById(R.id.toggle);
--            final View chevron = row.findViewById(R.id.chevron);
++        @Override
++        public View getView(int position, View convertView, ViewGroup parent) {
++            final Item item = getItem(position);
 +            if (item.isHeader) {
 +                final View header;
 +                final HeaderViewHolder holder;
@@ -83900,10 +84348,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..b70fcb4
+index 0000000..a1a1830
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,448 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -83939,6 +84387,8 @@ index 0000000..b70fcb4
 +            "com.android.settings.ridi.ACTION_SLEEP_NOW";
 +    public static final String ACTION_SET_CPU_PROFILE =
 +            "com.android.settings.ridi.ACTION_SET_CPU_PROFILE";
++    public static final String ACTION_SET_APP_CPU_PROFILE =
++            "com.android.settings.ridi.ACTION_SET_APP_CPU_PROFILE";
 +    public static final String EXTRA_CPU_PROFILE = "profile";
 +    public static final String ACTION_SET_REFRESH_WAVEFORM =
 +            "com.android.settings.ridi.ACTION_SET_REFRESH_WAVEFORM";
@@ -83990,7 +84440,9 @@ index 0000000..b70fcb4
 +
 +    private static final String SETTING_LAST_ON = "ridi_frontlight_last_on";
 +    private static final String PROP_CPU_PROFILE = "persist.ridi.epd.cpu_profile";
++    private static final String PROP_ACTIVE_CPU_PROFILE = "sys.ridi.epd.active_cpu_profile";
 +    private static final String SETTING_CPU_PROFILE = "ridi_cpu_profile";
++    static final String SETTING_APP_CPU_PROFILES = "ridi_app_cpu_profiles";
 +    private static final String PROP_REFRESH_WAVEFORM = "sys.ridi.epd.refresh_waveform";
 +    private static final String SETTING_REFRESH_WAVEFORM = "ridi_refresh_waveform";
 +    private static final int[] REFRESH_WAVEFORM_ORDER = {2, 4, 5, 3};
@@ -84037,6 +84489,21 @@ index 0000000..b70fcb4
 +            } catch (RuntimeException ignored) {
 +            }
 +            Settings.System.putInt(cr, SETTING_CPU_PROFILE, next);
++            syncActiveCpuProfile(cr);
++        } else if (ACTION_SET_APP_CPU_PROFILE.equals(action)) {
++            final String rawPkg = intent.getStringExtra(EXTRA_EINK_PKG);
++            final String pkg = rawPkg != null ? rawPkg.trim() : "";
++            if (!pkg.isEmpty()) {
++                final int requested = intent.getIntExtra(EXTRA_CPU_PROFILE, -1);
++                final Map<String, Integer> cpuMap = parseAppCpuProfilesMap(cr);
++                if (requested < 0 || requested > 2) {
++                    cpuMap.remove(pkg);
++                } else {
++                    cpuMap.put(pkg, requested);
++                }
++                saveAppCpuProfilesMap(cr, cpuMap);
++                syncActiveCpuProfile(cr);
++            }
 +        } else if (ACTION_SET_REFRESH_WAVEFORM.equals(action)) {
 +            final int requestedMode = intent.getIntExtra(EXTRA_EINK_MODE, -1);
 +            final int[] global = loadGlobalProfile(cr);
@@ -84244,6 +84711,50 @@ index 0000000..b70fcb4
 +            sb.append(e.getKey()).append('=').append(formatEinkProfile(e.getValue()));
 +        }
 +        Settings.System.putString(cr, SETTING_EINK_APP_PROFILES, sb.toString());
++    }
++
++    static Map<String, Integer> parseAppCpuProfilesMap(ContentResolver cr) {
++        final LinkedHashMap<String, Integer> map = new LinkedHashMap<>();
++        final String raw = Settings.System.getString(cr, SETTING_APP_CPU_PROFILES);
++        if (raw == null || raw.trim().isEmpty()) {
++            return map;
++        }
++        for (String entry : raw.split(";")) {
++            final int eq = entry.indexOf('=');
++            if (eq <= 0 || eq >= entry.length() - 1) {
++                continue;
++            }
++            final String pkg = entry.substring(0, eq).trim();
++            final String val = entry.substring(eq + 1).trim();
++            if (!pkg.isEmpty() && !val.isEmpty()) {
++                try {
++                    map.put(pkg, clamp(Integer.parseInt(val), 0, 2));
++                } catch (NumberFormatException ignored) {
++                }
++            }
++        }
++        return map;
++    }
++
++    static void saveAppCpuProfilesMap(ContentResolver cr, Map<String, Integer> map) {
++        final StringBuilder sb = new StringBuilder();
++        for (Map.Entry<String, Integer> e : map.entrySet()) {
++            if (sb.length() > 0) {
++                sb.append(';');
++            }
++            sb.append(e.getKey()).append('=').append(clamp(e.getValue(), 0, 2));
++        }
++        Settings.System.putString(cr, SETTING_APP_CPU_PROFILES, sb.toString());
++    }
++
++    static void syncActiveCpuProfile(ContentResolver cr) {
++        final int globalDef = clamp(SystemProperties.getInt(PROP_CPU_PROFILE, 1), 0, 2);
++        final int global = clamp(Settings.System.getInt(cr, SETTING_CPU_PROFILE, globalDef), 0, 2);
++        final String fg = SystemProperties.get(PROP_FG_PKG, "").trim();
++        final Map<String, Integer> cpuMap = parseAppCpuProfilesMap(cr);
++        final Integer appCpu = !fg.isEmpty() ? cpuMap.get(fg) : null;
++        final int active = appCpu != null ? clamp(appCpu, 0, 2) : global;
++        setPropSafe(PROP_ACTIVE_CPU_PROFILE, Integer.toString(active));
 +    }
 +
 +    static void applyEinkProperties(int[] profile) {
