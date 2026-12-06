@@ -65581,10 +65581,10 @@ index 0000000..461b858
 +</resources>
 diff --git a/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
 new file mode 100644
-index 0000000..52d76ea
+index 0000000..e0fb064
 --- /dev/null
 +++ b/device/ridi/e70q10/lite_launcher/src/com/ridi/litelauncher/LiteHomeActivity.java
-@@ -0,0 +1,3779 @@
+@@ -0,0 +1,3776 @@
 +package com.ridi.litelauncher;
 +
 +import android.Manifest;
@@ -68028,9 +68028,7 @@ index 0000000..52d76ea
 +                if (target == TARGET_FRONTLIGHT) {
 +                    openFrontlightSettings();
 +                } else if (target == TARGET_WAVEFORM) {
-+                    sendQuickAction(ACTION_FULL_REFRESH);
-+                    Toast.makeText(LiteHomeActivity.this, "전체 새로고침",
-+                            Toast.LENGTH_SHORT).show();
++                    openEinkCenter();
 +                } else if (target == TARGET_WIFI) {
 +                    openDeviceWifiSettings();
 +                } else if (target == TARGET_CPU) {
@@ -68077,7 +68075,7 @@ index 0000000..52d76ea
 +                    toggleFrontlight();
 +                    break;
 +                case TARGET_WAVEFORM:
-+                    openEinkCenter();
++                    setRefreshWaveform((homeView.refreshWaveform + 1) % 6);
 +                    break;
 +                case TARGET_WIFI:
 +                    toggleWifi();
@@ -68271,14 +68269,13 @@ index 0000000..52d76ea
 +        int clamped = clamp(mode, 0, 5);
 +        Intent i = new Intent(ACTION_SET_REFRESH_WAVEFORM);
 +        i.setClassName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER);
++        i.addFlags(Intent.FLAG_RECEIVER_FOREGROUND);
 +        i.putExtra(EXTRA_EINK_MODE, clamped);
 +        try {
 +            sendBroadcast(i);
 +        } catch (RuntimeException ignored) {
 +        }
 +        homeView.setRefreshWaveformLocal(clamped);
-+        Toast.makeText(this, "새로고침 방식: " + REFRESH_WAVEFORM_SHORT[clamped],
-+                Toast.LENGTH_SHORT).show();
 +    }
 +
 +    private void pickRefreshWaveformDialog() {
@@ -72152,10 +72149,10 @@ index 16aec8b8..347158e2 100644
          // that neither invalidate Views nor use the RIDI waveform API.
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
 new file mode 100644
-index 00000000..7043e0e8
+index 00000000..640a8eba
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
-@@ -0,0 +1,1054 @@
+@@ -0,0 +1,1072 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72170,6 +72167,7 @@ index 00000000..7043e0e8
 +import android.content.Intent;
 +import android.content.pm.ApplicationInfo;
 +import android.content.pm.PackageManager;
++import android.content.pm.ResolveInfo;
 +import android.graphics.Color;
 +import android.graphics.Typeface;
 +import android.graphics.drawable.GradientDrawable;
@@ -73017,12 +73015,29 @@ index 00000000..7043e0e8
 +                + p[4] + "," + p[5] + "," + p[6] + "," + p[7];
 +    }
 +
-+    private static boolean isPerAppEligible(String pkg) {
-+        return pkg != null && !pkg.isEmpty()
-+                && !"android".equals(pkg)
-+                && !"com.android.systemui".equals(pkg)
-+                && !"com.android.settings".equals(pkg)
-+                && !pkg.startsWith("com.android.providers.");
++    private boolean isPerAppEligible(String pkg) {
++        if (pkg == null || pkg.isEmpty()
++                || "android".equals(pkg)
++                || "com.android.systemui".equals(pkg)
++                || "com.android.settings".equals(pkg)
++                || "com.ridi.litelauncher".equals(pkg)
++                || "com.ridi.paperlauncher".equals(pkg)
++                || "com.android.launcher3".equals(pkg)
++                || pkg.startsWith("com.android.providers.")) {
++            return false;
++        }
++        try {
++            final Intent homeIntent = new Intent(Intent.ACTION_MAIN)
++                    .addCategory(Intent.CATEGORY_HOME);
++            final ResolveInfo homeInfo = mContext.getPackageManager()
++                    .resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY);
++            if (homeInfo != null && homeInfo.activityInfo != null
++                    && pkg.equals(homeInfo.activityInfo.packageName)) {
++                return false;
++            }
++        } catch (RuntimeException ignored) {
++        }
++        return true;
 +    }
 +
 +    private String resolveAppLabel(String pkg) {
