@@ -60984,10 +60984,10 @@ index c81f271..b9020b5 100644
 +# Kernel exFAT SD card volumes share vfat's removable storage SELinux policy.
 +genfscon exfat / u:object_r:vfat:s0
 diff --git a/device/ridi/e70q10/sepolicy/ridi_enforcing.te b/device/ridi/e70q10/sepolicy/ridi_enforcing.te
-index ede00f3..235b74e 100644
+index ede00f3..6cbaa5a 100644
 --- a/device/ridi/e70q10/sepolicy/ridi_enforcing.te
 +++ b/device/ridi/e70q10/sepolicy/ridi_enforcing.te
-@@ -44,3 +44,21 @@ binder_call(system_server, ridi_eink_defaults)
+@@ -44,3 +44,22 @@ binder_call(system_server, ridi_eink_defaults)
  allow ridi_eink_defaults settings_service:service_manager find;
  allow system_server ridi_eink_defaults:fd use;
  
@@ -60996,6 +60996,7 @@ index ede00f3..235b74e 100644
 +set_prop(platform_app, ridi_epd_prop)
 +set_prop(system_app, ridi_epd_prop)
 +set_prop(system_server, ridi_epd_prop)
++set_prop(surfaceflinger, ridi_epd_prop)
 +get_prop({ init shell system_server system_app platform_app priv_app untrusted_app surfaceflinger hal_graphics_composer_default hal_power_default ridi_eink_defaults }, ridi_epd_prop)
 +
 +# Power HAL reads/writes cpufreq/interactive sysfs tunables for touch/launch boost.
@@ -70933,7 +70934,7 @@ index 1208be93..2c7b6c33 100644
          }
          return style;
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
-index 2496889f..c8f2efdf 100644
+index 2496889f..b6ba4dbe 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/statusbar/phone/NavigationBarFragment.java
 @@ -47,7 +47,6 @@ import android.os.Handler;
@@ -70969,7 +70970,7 @@ index 2496889f..c8f2efdf 100644
      private static final boolean DEBUG = false;
      private static final String EXTRA_DISABLE_STATE = "disabled_state";
  
-@@ -440,19 +439,20 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
+@@ -440,19 +439,22 @@ public class NavigationBarFragment extends Fragment implements Callbacks {
          }
      }
  
@@ -70989,11 +70990,13 @@ index 2496889f..c8f2efdf 100644
 -        }
 +        BackgroundThread.getHandler().post(() -> {
 +            try {
-+                final int serial = android.os.SystemProperties.getInt("sys.ridi.epd.full_refresh_seq", 0) + 1;
-+                android.os.SystemProperties.set("sys.ridi.epd.full_refresh_seq", Integer.toString(serial == 0 ? 1 : serial));
 +                final int result = SurfaceControl.requestEinkWakeRefresh();
 +                if (result != 0) {
-+                    Log.w(TAG, "E Ink refresh failed: " + result);
++                    Log.w(TAG, "E Ink refresh failed (" + result + "); falling back");
++                    final int serial = android.os.SystemProperties.getInt(
++                            "sys.ridi.epd.full_refresh_seq", 0) + 1;
++                    android.os.SystemProperties.set("sys.ridi.epd.full_refresh_seq",
++                            Integer.toString(serial == 0 ? 1 : serial));
 +                }
 +            } catch (RuntimeException e) {
 +                Log.w(TAG, "Could not request E Ink refresh", e);
@@ -72095,10 +72098,10 @@ index 16aec8b8..347158e2 100644
          // that neither invalidate Views nor use the RIDI waveform API.
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
 new file mode 100644
-index 00000000..2416f447
+index 00000000..535ac0e6
 --- /dev/null
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderEinkCenterDialog.java
-@@ -0,0 +1,898 @@
+@@ -0,0 +1,1014 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -72137,8 +72140,8 @@ index 00000000..2416f447
 +
 +/**
 + * Floating Onyx-style E-Ink Center overlay anchored at the bottom of the screen.
-+ * Keeps zero views in memory while dismissed and supports 1-tap presets, live
-+ * HW LUT contrast preview, per-app profiles, and a collapsible advanced drawer.
++ * Keeps zero views in memory while dismissed and offers 1-tap presets, 1-row
++ * refresh mode selector, inline contrast bars, and compact tap-cycle advanced tiles.
 + */
 +public final class ReaderEinkCenterDialog {
 +    private static final String SETTINGS_PACKAGE = "com.android.settings";
@@ -72169,15 +72172,15 @@ index 00000000..2416f447
 +    };
 +
 +    private static final String[] MODE_LABELS = {
-+            "일반(GC16)", "Regal", "Regal+", "GL16", "DU(빠름)", "A2(초고속)"
++            "GC16", "Regal", "Regal+", "GL16", "DU", "A2"
 +    };
 +    private static final String[] MODE_DESCRIPTIONS = {
-+            "• 일반(GC16): 기본 16계조 · 가장 선명한 화질 (독서 기본값)",
-+            "• Regal: 깜빡임 없이 선명한 글자 (소설·텍스트 권장)",
-+            "• Regal+: 16계조 디더링 리갈 · 부드러운 음영 (만화 권장)",
-+            "• GL16: 덜 깜빡이는 16계조 · 잔상과 속도의 균형",
-+            "• DU(빠름): 2계조 고속 전환 · 빠른 페이지/메뉴 이동",
-+            "• A2(초고속): 최저 지연 흑백 스크롤 · 웹서핑 권장"
++            "GC16 · 기본 16계조 · 가장 선명한 화질 (독서 기본값)",
++            "Regal · 깜빡임 없이 선명한 글자 (소설·텍스트 권장)",
++            "Regal+ · 16계조 디더링 리갈 · 부드러운 음영 (만화 권장)",
++            "GL16 · 덜 깜빡이는 16계조 · 잔상과 속도의 균형",
++            "DU · 2계조 고속 전환 · 빠른 페이지/메뉴 이동",
++            "A2 · 최저 지연 흑백 스크롤 · 웹서핑 권장"
 +    };
 +    private static final String[] DITHER_LABELS = {"자동", "16계조", "2계조", "흑백"};
 +    private static final int[] AUTO_REFRESH_STEPS = {0, 3, 5, 10, 15, 20};
@@ -72187,8 +72190,18 @@ index 00000000..2416f447
 +    private static final String[] TEXT_BOLD_LABELS = {"기본", "0", "1", "2", "3"};
 +    private static final int[] DPI_STEPS = {0, 200, 240, 280, 300, 320, 360};
 +
-+    private static final int SUBTLE_BORDER = 0xFFBBBBBB;
-+    private static final int SUBTLE_FILL = 0xFFF4F4F4;
++    private static final int COLOR_PRIMARY_TEXT = 0xFF111111;
++    private static final int COLOR_LABEL_TEXT = 0xFF222222;
++    private static final int COLOR_SECONDARY_TEXT = 0xFF333333;
++    private static final int COLOR_MUTED_TEXT = 0xFF555555;
++    private static final int COLOR_HINT_TEXT = 0xFF666666;
++    private static final int COLOR_DISABLED_TEXT = 0xFFAAAAAA;
++    private static final int COLOR_PRIMARY_BORDER = 0xFF222222;
++    private static final int COLOR_SUBTLE_BORDER = 0xFFCCCCCC;
++    private static final int COLOR_DISABLED_BORDER = 0xFFDDDDDD;
++    private static final int COLOR_SURFACE_FILL = 0xFFF3F3F3;
++    private static final int COLOR_TRACK_FILL = 0xFFEFEFEF;
++    private static final int COLOR_DISABLED_FILL = 0xFFFAFAFA;
 +
 +    private final Context mContext;
 +    private Dialog mDialog;
@@ -72213,13 +72226,19 @@ index 00000000..2416f447
 +    private TextView mAdvancedToggleBtn;
 +    private LinearLayout mAdvancedContainer;
 +    private final TextView[] mDitherBtns = new TextView[4];
++
++    private LinearLayout mAutoRefreshTile;
 +    private TextView mAutoRefreshVal;
++    private LinearLayout mRefreshDelayTile;
 +    private TextView mRefreshDelayVal;
++    private LinearLayout mAnimFilterTile;
 +    private TextView mAnimFilterVal;
++    private LinearLayout mTextBoldTile;
 +    private TextView mTextBoldVal;
++    private LinearLayout mDpiTile;
++    private TextView mDpiLabelView;
 +    private TextView mDpiVal;
-+    private TextView mDpiMinusBtn;
-+    private TextView mDpiPlusBtn;
++
 +    private TextView mRestartBtn;
 +    private LinearLayout mRootLayout;
 +
@@ -72300,52 +72319,78 @@ index 00000000..2416f447
 +    }
 +
 +    private View buildContentView() {
++        final int p4 = dp(4);
++        final int p5 = dp(5);
 +        final int p6 = dp(6);
 +        final int p8 = dp(8);
 +        final int p12 = dp(12);
++        final int p14 = dp(14);
++        final int radius = dp(6);
 +
 +        final LinearLayout root = new LinearLayout(mContext);
 +        root.setOrientation(LinearLayout.VERTICAL);
 +        root.setBackgroundColor(Color.WHITE);
-+        root.setPadding(p12, p8, p12, p12);
++        root.setPadding(p14, p8, p14, p12);
 +        mRootLayout = root;
 +
-+        // Top border divider
++        // Top hairline divider
 +        final View topBorder = new View(mContext);
 +        topBorder.setBackgroundColor(Color.BLACK);
 +        root.addView(topBorder, new LinearLayout.LayoutParams(
 +                ViewGroup.LayoutParams.MATCH_PARENT, Math.max(2, dp(2))));
 +
-+        // Header row
++        // Header row: title + optional compact global pill + [초기화] [닫기]
 +        final LinearLayout header = new LinearLayout(mContext);
 +        header.setOrientation(LinearLayout.HORIZONTAL);
 +        header.setGravity(Gravity.CENTER_VERTICAL);
-+        header.setPadding(0, p8, 0, p6);
++        header.setPadding(0, p8, 0, p8);
++
++        final LinearLayout titleWrap = new LinearLayout(mContext);
++        titleWrap.setOrientation(LinearLayout.HORIZONTAL);
++        titleWrap.setGravity(Gravity.CENTER_VERTICAL);
 +
 +        final TextView title = new TextView(mContext);
 +        title.setText("E-Ink Center");
 +        title.setTextColor(Color.BLACK);
 +        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
 +        title.setTypeface(Typeface.DEFAULT_BOLD);
-+        header.addView(title, new LinearLayout.LayoutParams(
++        titleWrap.addView(title);
++
++        if (!mAppScopeEligible) {
++            final TextView globalBadge = new TextView(mContext);
++            globalBadge.setText("전체 기본값");
++            globalBadge.setTextColor(COLOR_SECONDARY_TEXT);
++            globalBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++            globalBadge.setTypeface(Typeface.DEFAULT_BOLD);
++            globalBadge.setPadding(p8, dp(3), p8, dp(3));
++            globalBadge.setBackground(makeBoxDrawable(
++                    COLOR_SURFACE_FILL, radius, 0xFFBBBBBB, stroke1dp()));
++            final LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++            badgeLp.setMarginStart(p8);
++            titleWrap.addView(globalBadge, badgeLp);
++        }
++        header.addView(titleWrap, new LinearLayout.LayoutParams(
 +                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 +
-+        final TextView resetBtn = makeActionChip("초기화");
++        final TextView resetBtn = makeHeaderButton("초기화", false);
 +        resetBtn.setOnClickListener(v -> resetCurrentScope());
 +        header.addView(resetBtn, marginEndParams(p6));
 +
-+        final TextView closeBtn = makeActionChip("닫기");
++        final TextView closeBtn = makeHeaderButton("닫기", true);
 +        closeBtn.setOnClickListener(v -> dismiss());
 +        header.addView(closeBtn);
 +        root.addView(header);
 +
-+        // Scope row: toggle when app-eligible, clean global banner when in Settings/system
++        // Unified segmented scope switcher (app-eligible foreground only)
 +        if (mAppScopeEligible) {
-+            final LinearLayout scopeRow = new LinearLayout(mContext);
-+            scopeRow.setOrientation(LinearLayout.HORIZONTAL);
-+            scopeRow.setPadding(0, 0, 0, p8);
++            final LinearLayout scopeTrack = new LinearLayout(mContext);
++            scopeTrack.setOrientation(LinearLayout.HORIZONTAL);
++            scopeTrack.setPadding(dp(2), dp(2), dp(2), dp(2));
++            scopeTrack.setBackground(makeBoxDrawable(
++                    COLOR_TRACK_FILL, radius, 0xFFD0D0D0, stroke1dp()));
 +
-+            mScopeAppBtn = makeSegmentButton("앱: " + mFgLabel);
++            mScopeAppBtn = makeScopeTabButton("앱: " + mFgLabel);
 +            mScopeAppBtn.setMaxLines(1);
 +            mScopeAppBtn.setEllipsize(TextUtils.TruncateAt.END);
 +            mScopeAppBtn.setOnClickListener(v -> {
@@ -72356,9 +72401,9 @@ index 00000000..2416f447
 +                    refreshUi();
 +                }
 +            });
-+            scopeRow.addView(mScopeAppBtn, weightedParams(dp(4)));
++            scopeTrack.addView(mScopeAppBtn, weightedParams(dp(2)));
 +
-+            mScopeGlobalBtn = makeSegmentButton("전체 기본값");
++            mScopeGlobalBtn = makeScopeTabButton("전체 기본값");
 +            mScopeGlobalBtn.setOnClickListener(v -> {
 +                if (mEditingApp) {
 +                    mEditingApp = false;
@@ -72367,71 +72412,80 @@ index 00000000..2416f447
 +                    refreshUi();
 +                }
 +            });
-+            scopeRow.addView(mScopeGlobalBtn, weightedParams(0));
-+            root.addView(scopeRow);
++            scopeTrack.addView(mScopeGlobalBtn, weightedParams(0));
++
++            final LinearLayout.LayoutParams trackLp = new LinearLayout.LayoutParams(
++                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++            trackLp.bottomMargin = p8;
++            root.addView(scopeTrack, trackLp);
 +        } else {
 +            mScopeAppBtn = null;
 +            mScopeGlobalBtn = null;
-+            final TextView globalBanner = new TextView(mContext);
-+            globalBanner.setText("전체 기본값 설정 (개별 설정이 없는 모든 앱에 적용)");
-+            globalBanner.setTextColor(0xFF333333);
-+            globalBanner.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-+            globalBanner.setGravity(Gravity.CENTER);
-+            globalBanner.setPadding(p8, dp(5), p8, dp(5));
-+            globalBanner.setBackground(makeBoxDrawable(SUBTLE_FILL, dp(3), SUBTLE_BORDER, 1));
-+            final LinearLayout.LayoutParams bannerLp = new LinearLayout.LayoutParams(
-+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+            bannerLp.bottomMargin = p8;
-+            root.addView(globalBanner, bannerLp);
 +        }
 +
-+        // One-tap Presets
-+        root.addView(makeSectionLabel("추천 프리셋"));
-+        final LinearLayout presetRow = new LinearLayout(mContext);
-+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
-+        presetRow.setPadding(0, dp(4), 0, p8);
++        // Row 1: Inline Presets
++        final LinearLayout presetRow = makeInlineRowContainer(p8);
++        presetRow.addView(makeInlineLabel("프리셋"));
++        final LinearLayout presetGroup = new LinearLayout(mContext);
++        presetGroup.setOrientation(LinearLayout.HORIZONTAL);
 +        for (int i = 0; i < PRESET_LABELS.length; i++) {
 +            final int pIdx = i;
-+            final TextView btn = makeSegmentButton(PRESET_LABELS[i]);
++            final TextView btn = makeSegmentButton(PRESET_LABELS[i], dp(34));
 +            btn.setOnClickListener(v -> applyPreset(pIdx));
 +            mPresetBtns[i] = btn;
-+            presetRow.addView(btn, weightedParams(i < PRESET_LABELS.length - 1 ? dp(4) : 0));
++            presetGroup.addView(btn, weightedParams(i < PRESET_LABELS.length - 1 ? p4 : 0));
 +        }
++        presetRow.addView(presetGroup, weightedParams(0));
 +        root.addView(presetRow);
 +
-+        // Refresh mode 2x3 grid + live description
-+        root.addView(makeSectionLabel("새로고침 방식"));
-+        for (int row = 0; row < 2; row++) {
-+            final LinearLayout modeRow = new LinearLayout(mContext);
-+            modeRow.setOrientation(LinearLayout.HORIZONTAL);
-+            modeRow.setPadding(0, dp(4), 0, row == 0 ? 0 : dp(2));
-+            for (int col = 0; col < 3; col++) {
-+                final int modeIdx = row * 3 + col;
-+                final TextView btn = makeSegmentButton(MODE_LABELS[modeIdx]);
-+                btn.setOnClickListener(v -> {
-+                    mProfile[0] = modeIdx;
-+                    saveAndApply(false);
-+                });
-+                mModeBtns[modeIdx] = btn;
-+                modeRow.addView(btn, weightedParams(col < 2 ? dp(4) : 0));
-+            }
-+            root.addView(modeRow);
++        // Row 2: 1-row 6-button Refresh Mode + 1-line caption pill
++        final TextView modeLabel = new TextView(mContext);
++        modeLabel.setText("새로고침 방식");
++        modeLabel.setTextColor(0xFF444444);
++        modeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
++        modeLabel.setTypeface(Typeface.DEFAULT_BOLD);
++        final LinearLayout.LayoutParams modeLabelLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        modeLabelLp.bottomMargin = p4;
++        root.addView(modeLabel, modeLabelLp);
++
++        final LinearLayout modeRow = new LinearLayout(mContext);
++        modeRow.setOrientation(LinearLayout.HORIZONTAL);
++        for (int i = 0; i < MODE_LABELS.length; i++) {
++            final int modeIdx = i;
++            final TextView btn = makeSegmentButton(MODE_LABELS[i], dp(36));
++            btn.setPadding(p4, p5, p4, p5);
++            btn.setMaxLines(1);
++            btn.setEllipsize(TextUtils.TruncateAt.END);
++            btn.setOnClickListener(v -> {
++                mProfile[0] = modeIdx;
++                saveAndApply(false);
++            });
++            mModeBtns[i] = btn;
++            modeRow.addView(btn, weightedParams(i < MODE_LABELS.length - 1 ? p4 : 0));
 +        }
++        root.addView(modeRow);
 +
 +        mModeDescView = new TextView(mContext);
-+        mModeDescView.setTextColor(0xFF333333);
++        mModeDescView.setTextColor(COLOR_SECONDARY_TEXT);
 +        mModeDescView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-+        mModeDescView.setPadding(dp(2), dp(2), dp(2), p8);
-+        root.addView(mModeDescView);
++        mModeDescView.setMaxLines(1);
++        mModeDescView.setEllipsize(TextUtils.TruncateAt.END);
++        mModeDescView.setPadding(p8, p5, p8, p5);
++        mModeDescView.setBackground(makeBoxDrawable(
++                0xFFF4F4F4, radius, COLOR_SUBTLE_BORDER, stroke1dp()));
++        final LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        descLp.topMargin = p5;
++        descLp.bottomMargin = p8;
++        root.addView(mModeDescView, descLp);
 +
-+        // Dark Color Enhancement (0..5)
-+        root.addView(makeLevelBarRow("어두운 색 강화 (흐린 글자·선 진하게)", mDarkBtns, level -> {
++        // Rows 3 & 4: Inline 1-row contrast controls
++        root.addView(makeInlineLevelBarRow("어두운 색", mDarkBtns, level -> {
 +            mProfile[1] = level;
 +            saveAndApply(false);
 +        }));
-+
-+        // Light Color Filter (0..5)
-+        root.addView(makeLevelBarRow("밝은 배경 표백 (회색 배경을 하얗게)", mLightBtns, level -> {
++        root.addView(makeInlineLevelBarRow("배경 표백", mLightBtns, level -> {
 +            mProfile[2] = level;
 +            saveAndApply(false);
 +        }));
@@ -72440,10 +72494,12 @@ index 00000000..2416f447
 +        mAdvancedToggleBtn = new TextView(mContext);
 +        mAdvancedToggleBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
 +        mAdvancedToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
-+        mAdvancedToggleBtn.setTextColor(Color.BLACK);
++        mAdvancedToggleBtn.setTextColor(COLOR_PRIMARY_TEXT);
 +        mAdvancedToggleBtn.setGravity(Gravity.CENTER);
-+        mAdvancedToggleBtn.setPadding(p8, dp(7), p8, dp(7));
-+        mAdvancedToggleBtn.setBackground(makeBoxDrawable(SUBTLE_FILL, dp(3), SUBTLE_BORDER, 1));
++        mAdvancedToggleBtn.setMinHeight(dp(34));
++        mAdvancedToggleBtn.setPadding(p8, p6, p8, p6);
++        mAdvancedToggleBtn.setBackground(makeBoxDrawable(
++                COLOR_SURFACE_FILL, radius, COLOR_SUBTLE_BORDER, stroke1dp()));
 +        mAdvancedToggleBtn.setOnClickListener(v -> {
 +            mAdvancedExpanded = !mAdvancedExpanded;
 +            refreshAdvancedVisibility();
@@ -72458,109 +72514,91 @@ index 00000000..2416f447
 +        mAdvancedContainer.setOrientation(LinearLayout.VERTICAL);
 +        mAdvancedContainer.setVisibility(View.GONE);
 +
-+        mAdvancedContainer.addView(makeSectionLabel("디더링 / 흑백"));
-+        final LinearLayout ditherRow = new LinearLayout(mContext);
-+        ditherRow.setOrientation(LinearLayout.HORIZONTAL);
-+        ditherRow.setPadding(0, dp(4), 0, p8);
++        // Adv Row 1: Inline Dither
++        final LinearLayout ditherRow = makeInlineRowContainer(dp(7));
++        ditherRow.addView(makeInlineLabel("디더링"));
++        final LinearLayout ditherGroup = new LinearLayout(mContext);
++        ditherGroup.setOrientation(LinearLayout.HORIZONTAL);
 +        for (int i = 0; i < 4; i++) {
 +            final int dIdx = i;
-+            final TextView btn = makeSegmentButton(DITHER_LABELS[i]);
++            final TextView btn = makeSegmentButton(DITHER_LABELS[i], dp(34));
 +            btn.setOnClickListener(v -> {
 +                mProfile[3] = dIdx;
 +                saveAndApply(false);
 +            });
 +            mDitherBtns[i] = btn;
-+            ditherRow.addView(btn, weightedParams(i < 3 ? dp(4) : 0));
++            ditherGroup.addView(btn, weightedParams(i < 3 ? p4 : 0));
 +        }
++        ditherRow.addView(ditherGroup, weightedParams(0));
 +        mAdvancedContainer.addView(ditherRow);
 +
-+        final LinearLayout row1 = new LinearLayout(mContext);
-+        row1.setOrientation(LinearLayout.HORIZONTAL);
-+        row1.setPadding(0, 0, 0, p6);
-+        mAutoRefreshVal = new TextView(mContext);
-+        row1.addView(makeStepperCard("자동 전체 새로고침", mAutoRefreshVal,
-+                () -> stepAutoRefresh(-1), () -> stepAutoRefresh(1), null),
-+                weightedParams(p6));
-+        mRefreshDelayVal = new TextView(mContext);
-+        row1.addView(makeStepperCard("새로고침 타이밍 (공통)", mRefreshDelayVal,
-+                () -> stepRefreshDelay(-1), () -> stepRefreshDelay(1), null),
-+                weightedParams(0));
-+        mAdvancedContainer.addView(row1);
++        // Adv Row 2: Single-Row Compact Tap Tiles
++        final LinearLayout tileRow = new LinearLayout(mContext);
++        tileRow.setOrientation(LinearLayout.HORIZONTAL);
 +
-+        final LinearLayout row2 = new LinearLayout(mContext);
-+        row2.setOrientation(LinearLayout.HORIZONTAL);
-+        row2.setPadding(0, 0, 0, mAppScopeEligible ? p6 : p8);
++        mAutoRefreshVal = new TextView(mContext);
++        mAutoRefreshTile = makeTapTile("자동 새로고침", mAutoRefreshVal, null, () -> cycleAutoRefresh());
++        tileRow.addView(mAutoRefreshTile, weightedParams(p5));
++
++        mRefreshDelayVal = new TextView(mContext);
++        mRefreshDelayTile = makeTapTile("타이밍", mRefreshDelayVal, null, () -> cycleRefreshDelay());
++        tileRow.addView(mRefreshDelayTile, weightedParams(p5));
++
 +        mAnimFilterVal = new TextView(mContext);
-+        row2.addView(makeStepperCard("애니메이션 필터", mAnimFilterVal,
-+                () -> stepAnimFilter(-1), () -> stepAnimFilter(1), null),
-+                weightedParams(p6));
++        mAnimFilterTile = makeTapTile("애니 필터", mAnimFilterVal, null, () -> cycleAnimFilter());
++        tileRow.addView(mAnimFilterTile, weightedParams(p5));
++
 +        mTextBoldVal = new TextView(mContext);
-+        row2.addView(makeStepperCard("글자 진하기 (다음 화면)", mTextBoldVal,
-+                () -> stepTextBold(-1), () -> stepTextBold(1), null),
-+                weightedParams(0));
-+        mAdvancedContainer.addView(row2);
++        mTextBoldTile = makeTapTile("글자 진하기", mTextBoldVal, null, () -> cycleTextBold());
++        tileRow.addView(mTextBoldTile, weightedParams(mAppScopeEligible ? p5 : 0));
 +
 +        if (mAppScopeEligible) {
-+            final LinearLayout dpiCard = new LinearLayout(mContext);
-+            dpiCard.setOrientation(LinearLayout.HORIZONTAL);
-+            dpiCard.setGravity(Gravity.CENTER_VERTICAL);
-+            dpiCard.setPadding(p8, dp(5), p6, dp(5));
-+            dpiCard.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
-+
-+            final TextView dpiLabel = new TextView(mContext);
-+            dpiLabel.setText("앱 DPI");
-+            dpiLabel.setTextColor(Color.BLACK);
-+            dpiLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+            dpiLabel.setTypeface(Typeface.DEFAULT_BOLD);
-+            dpiCard.addView(dpiLabel, marginEndParams(p8));
-+
-+            mDpiMinusBtn = makeMiniStepButton("-");
-+            mDpiMinusBtn.setOnClickListener(v -> stepDpi(-1));
-+            dpiCard.addView(mDpiMinusBtn);
-+
 +            mDpiVal = new TextView(mContext);
-+            mDpiVal.setGravity(Gravity.CENTER);
-+            mDpiVal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-+            mDpiVal.setTypeface(Typeface.DEFAULT_BOLD);
-+            dpiCard.addView(mDpiVal, new LinearLayout.LayoutParams(
-+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+
-+            mDpiPlusBtn = makeMiniStepButton("+");
-+            mDpiPlusBtn.setOnClickListener(v -> stepDpi(1));
-+            dpiCard.addView(mDpiPlusBtn, marginEndParams(p8));
-+
-+            mRestartBtn = makeSegmentButton("재시작");
-+            mRestartBtn.setMinHeight(dp(28));
-+            mRestartBtn.setPadding(dp(10), dp(3), dp(10), dp(3));
-+            mRestartBtn.setOnClickListener(v -> restartCurrentApp());
-+            dpiCard.addView(mRestartBtn);
-+
-+            final LinearLayout.LayoutParams dpiCardLp = new LinearLayout.LayoutParams(
-+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-+            dpiCardLp.bottomMargin = p8;
-+            mAdvancedContainer.addView(dpiCard, dpiCardLp);
++            final TextView[] labelHolder = new TextView[1];
++            mDpiTile = makeTapTile("앱 DPI", mDpiVal, labelHolder, () -> cycleDpi());
++            mDpiLabelView = labelHolder[0];
++            tileRow.addView(mDpiTile, weightedParams(0));
 +        } else {
++            mDpiTile = null;
++            mDpiLabelView = null;
 +            mDpiVal = null;
-+            mDpiMinusBtn = null;
-+            mDpiPlusBtn = null;
-+            mRestartBtn = null;
 +        }
++        mAdvancedContainer.addView(tileRow);
++
++        final TextView microHint = new TextView(mContext);
++        microHint.setText(mAppScopeEligible
++                ? "항목을 탭하면 값이 순환됩니다 · 글자 진하기는 다음 화면, 앱 DPI는 재시작 후 적용"
++                : "항목을 탭하면 값이 순환됩니다 · 글자 진하기는 다음 화면부터 적용");
++        microHint.setTextColor(COLOR_HINT_TEXT);
++        microHint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
++        microHint.setGravity(Gravity.CENTER);
++        microHint.setMaxLines(1);
++        microHint.setEllipsize(TextUtils.TruncateAt.END);
++        final LinearLayout.LayoutParams hintLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        hintLp.topMargin = p5;
++        hintLp.bottomMargin = p8;
++        mAdvancedContainer.addView(microHint, hintLp);
++
 +        root.addView(mAdvancedContainer);
 +
 +        // Footer bar
 +        final LinearLayout footer = new LinearLayout(mContext);
 +        footer.setOrientation(LinearLayout.HORIZONTAL);
++        footer.setGravity(Gravity.CENTER_VERTICAL);
 +
-+        final TextView fullRefreshBtn = makeSegmentButton("지금 전체 새로고침");
++        final TextView fullRefreshBtn = makeFooterButton("지금 전체 새로고침", false, false);
 +        fullRefreshBtn.setOnClickListener(v -> sendFullRefresh());
-+        footer.addView(fullRefreshBtn, weightedParams(p6));
++        footer.addView(fullRefreshBtn, footerParams(1f, p6));
 +
-+        final TextView doneBtn = makeSegmentButton("완료");
-+        doneBtn.setBackground(makeBoxDrawable(Color.BLACK, dp(3), Color.BLACK, 1));
-+        doneBtn.setTextColor(Color.WHITE);
++        mRestartBtn = makeFooterButton("앱 재시작", false, true);
++        mRestartBtn.setOnClickListener(v -> restartCurrentApp());
++        mRestartBtn.setVisibility(View.GONE);
++        footer.addView(mRestartBtn, footerParams(0.85f, p6));
++
++        final TextView doneBtn = makeFooterButton("완료", true, false);
 +        doneBtn.setOnClickListener(v -> dismiss());
-+        footer.addView(doneBtn, new LinearLayout.LayoutParams(
-+                0, dp(38), 0.7f));
++        footer.addView(doneBtn, footerParams(0.75f, 0));
 +        root.addView(footer);
 +
 +        final ScrollView scroll = new ScrollView(mContext);
@@ -72574,9 +72612,7 @@ index 00000000..2416f447
 +            return;
 +        }
 +        mAdvancedContainer.setVisibility(mAdvancedExpanded ? View.VISIBLE : View.GONE);
-+        mAdvancedToggleBtn.setText(mAdvancedExpanded
-+                ? "고급 설정 (디더링 · 주기 · 타이밍 · 필터 · 글자) ▴"
-+                : "고급 설정 (디더링 · 주기 · 타이밍 · 필터 · 글자) ▾");
++        mAdvancedToggleBtn.setText(mAdvancedExpanded ? "고급 설정 접기  ▴" : "고급 설정  ▾");
 +        if (mRootLayout != null) {
 +            ReaderEinkRefresh.invalidate(mRootLayout);
 +        }
@@ -72605,79 +72641,93 @@ index 00000000..2416f447
 +        void accept(int value);
 +    }
 +
-+    private View makeLevelBarRow(String labelText, TextView[] buttons, IntConsumer onPick) {
-+        final LinearLayout wrap = new LinearLayout(mContext);
-+        wrap.setOrientation(LinearLayout.VERTICAL);
-+        wrap.setPadding(0, 0, 0, dp(6));
++    private LinearLayout makeInlineRowContainer(int bottomMarginPx) {
++        final LinearLayout row = new LinearLayout(mContext);
++        row.setOrientation(LinearLayout.HORIZONTAL);
++        row.setGravity(Gravity.CENTER_VERTICAL);
++        row.setPadding(0, 0, 0, bottomMarginPx);
++        return row;
++    }
 +
-+        wrap.addView(makeSectionLabel(labelText));
++    private TextView makeInlineLabel(String text) {
++        final TextView label = new TextView(mContext);
++        label.setText(text);
++        label.setTextColor(COLOR_LABEL_TEXT);
++        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        label.setTypeface(Typeface.DEFAULT_BOLD);
++        label.setGravity(Gravity.CENTER_VERTICAL);
++        label.setMaxLines(1);
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                dp(68), ViewGroup.LayoutParams.WRAP_CONTENT);
++        lp.setMarginEnd(dp(4));
++        label.setLayoutParams(lp);
++        return label;
++    }
++
++    private View makeInlineLevelBarRow(String labelText, TextView[] buttons, IntConsumer onPick) {
++        final LinearLayout row = makeInlineRowContainer(dp(7));
++        row.addView(makeInlineLabel(labelText));
 +
 +        final LinearLayout bar = new LinearLayout(mContext);
 +        bar.setOrientation(LinearLayout.HORIZONTAL);
-+        bar.setPadding(0, dp(4), 0, 0);
++        final int gap = dp(4);
 +        for (int i = 0; i < buttons.length; i++) {
 +            final int level = i;
-+            final TextView btn = makeSegmentButton(Integer.toString(i));
++            final TextView btn = makeSegmentButton(Integer.toString(i), dp(34));
++            btn.setPadding(dp(2), dp(4), dp(2), dp(4));
 +            btn.setOnClickListener(v -> onPick.accept(level));
 +            buttons[i] = btn;
-+            bar.addView(btn, weightedParams(i < buttons.length - 1 ? dp(4) : 0));
++            bar.addView(btn, weightedParams(i < buttons.length - 1 ? gap : 0));
 +        }
-+        wrap.addView(bar);
-+        return wrap;
++        row.addView(bar, weightedParams(0));
++        return row;
 +    }
 +
-+    private View makeStepperCard(String titleText, TextView valueView,
-+            Runnable onMinus, Runnable onPlus, TextView[] outBtns) {
-+        final LinearLayout card = new LinearLayout(mContext);
-+        card.setOrientation(LinearLayout.VERTICAL);
-+        card.setPadding(dp(6), dp(5), dp(6), dp(6));
-+        card.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
++    private LinearLayout makeTapTile(String labelText, TextView valueView,
++            TextView[] outLabelView, Runnable onTap) {
++        final LinearLayout tile = new LinearLayout(mContext);
++        tile.setOrientation(LinearLayout.VERTICAL);
++        tile.setGravity(Gravity.CENTER);
++        tile.setMinimumHeight(dp(52));
++        tile.setPadding(dp(4), dp(7), dp(4), dp(7));
++        tile.setBackground(makeBoxDrawable(Color.WHITE, dp(6), COLOR_SUBTLE_BORDER, stroke1dp()));
++        tile.setOnClickListener(v -> onTap.run());
 +
-+        final TextView title = new TextView(mContext);
-+        title.setText(titleText);
-+        title.setTextColor(Color.BLACK);
-+        title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-+        title.setTypeface(Typeface.DEFAULT_BOLD);
-+        card.addView(title);
++        final TextView label = new TextView(mContext);
++        label.setText(labelText);
++        label.setTextColor(COLOR_MUTED_TEXT);
++        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10.5f);
++        label.setGravity(Gravity.CENTER);
++        label.setMaxLines(1);
++        label.setEllipsize(TextUtils.TruncateAt.END);
++        tile.addView(label);
++        if (outLabelView != null && outLabelView.length > 0) {
++            outLabelView[0] = label;
++        }
 +
-+        final LinearLayout controls = new LinearLayout(mContext);
-+        controls.setOrientation(LinearLayout.HORIZONTAL);
-+        controls.setGravity(Gravity.CENTER_VERTICAL);
-+        controls.setPadding(0, dp(4), 0, 0);
-+
-+        final TextView minus = makeMiniStepButton("-");
-+        minus.setOnClickListener(v -> onMinus.run());
-+        controls.addView(minus);
-+
-+        valueView.setGravity(Gravity.CENTER);
 +        valueView.setTextColor(Color.BLACK);
-+        valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
++        valueView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
 +        valueView.setTypeface(Typeface.DEFAULT_BOLD);
-+        controls.addView(valueView, new LinearLayout.LayoutParams(
-+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-+
-+        final TextView plus = makeMiniStepButton("+");
-+        plus.setOnClickListener(v -> onPlus.run());
-+        controls.addView(plus);
-+
-+        if (outBtns != null && outBtns.length >= 2) {
-+            outBtns[0] = minus;
-+            outBtns[1] = plus;
-+        }
-+        card.addView(controls);
-+        return card;
++        valueView.setGravity(Gravity.CENTER);
++        valueView.setMaxLines(1);
++        valueView.setEllipsize(TextUtils.TruncateAt.END);
++        final LinearLayout.LayoutParams valLp = new LinearLayout.LayoutParams(
++                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
++        valLp.topMargin = dp(2);
++        tile.addView(valueView, valLp);
++        return tile;
 +    }
 +
-+    private void stepAutoRefresh(int delta) {
++    private void cycleAutoRefresh() {
 +        final int idx = findNearestStepIndex(AUTO_REFRESH_STEPS, mProfile[4]);
-+        final int next = Math.max(0, Math.min(AUTO_REFRESH_STEPS.length - 1, idx + delta));
++        final int next = (idx + 1) % AUTO_REFRESH_STEPS.length;
 +        mProfile[4] = AUTO_REFRESH_STEPS[next];
 +        saveAndApply(false);
 +    }
 +
-+    private void stepRefreshDelay(int delta) {
++    private void cycleRefreshDelay() {
 +        final int idx = findNearestStepIndex(REFRESH_DELAY_STEPS, mRefreshDelay);
-+        final int next = Math.max(0, Math.min(REFRESH_DELAY_STEPS.length - 1, idx + delta));
++        final int next = (idx + 1) % REFRESH_DELAY_STEPS.length;
 +        mRefreshDelay = REFRESH_DELAY_STEPS[next];
 +        final Intent intent = new Intent(ACTION_SET_REFRESH_DELAY);
 +        intent.setComponent(new ComponentName(SETTINGS_PACKAGE, QUICK_ACTION_RECEIVER));
@@ -72687,26 +72737,30 @@ index 00000000..2416f447
 +        refreshUi();
 +    }
 +
-+    private void stepAnimFilter(int delta) {
++    private void cycleAnimFilter() {
 +        final int idx = findNearestStepIndex(ANIM_FILTER_STEPS, mProfile[5]);
-+        final int next = Math.max(0, Math.min(ANIM_FILTER_STEPS.length - 1, idx + delta));
++        final int next = (idx + 1) % ANIM_FILTER_STEPS.length;
 +        mProfile[5] = ANIM_FILTER_STEPS[next];
 +        saveAndApply(false);
 +    }
 +
-+    private void stepTextBold(int delta) {
++    private void cycleTextBold() {
 +        final int idx = findNearestStepIndex(TEXT_BOLD_STEPS, mProfile[6]);
-+        final int next = Math.max(0, Math.min(TEXT_BOLD_STEPS.length - 1, idx + delta));
++        final int next = (idx + 1) % TEXT_BOLD_STEPS.length;
 +        mProfile[6] = TEXT_BOLD_STEPS[next];
 +        saveAndApply(false);
 +    }
 +
-+    private void stepDpi(int delta) {
-+        if (!mEditingApp || !mAppScopeEligible) {
++    private void cycleDpi() {
++        if (!mAppScopeEligible) {
++            return;
++        }
++        if (!mEditingApp) {
++            Toast.makeText(mContext, "앱 개별 탭에서만 변경 가능합니다", Toast.LENGTH_SHORT).show();
 +            return;
 +        }
 +        final int idx = findNearestStepIndex(DPI_STEPS, mProfile[7]);
-+        final int next = Math.max(0, Math.min(DPI_STEPS.length - 1, idx + delta));
++        final int next = (idx + 1) % DPI_STEPS.length;
 +        mProfile[7] = DPI_STEPS[next];
 +        saveAndApply(false);
 +    }
@@ -72764,8 +72818,8 @@ index 00000000..2416f447
 +
 +    private void refreshUi() {
 +        if (mScopeAppBtn != null && mScopeGlobalBtn != null) {
-+            styleSegment(mScopeAppBtn, mEditingApp && mAppScopeEligible, mAppScopeEligible);
-+            styleSegment(mScopeGlobalBtn, !mEditingApp, true);
++            styleScopeTab(mScopeAppBtn, mEditingApp && mAppScopeEligible);
++            styleScopeTab(mScopeGlobalBtn, !mEditingApp);
 +        }
 +
 +        for (int i = 0; i < mPresetBtns.length; i++) {
@@ -72786,22 +72840,28 @@ index 00000000..2416f447
 +        }
 +
 +        mAutoRefreshVal.setText(mProfile[4] <= 0 ? "끔" : (mProfile[4] + "회"));
++        styleTapTile(mAutoRefreshTile, null, mAutoRefreshVal, mProfile[4] != 5, true);
++
 +        mRefreshDelayVal.setText(String.format(Locale.US, "%.1f초", mRefreshDelay / 1000f));
++        styleTapTile(mRefreshDelayTile, null, mRefreshDelayVal, mRefreshDelay != 800, true);
++
 +        mAnimFilterVal.setText(mProfile[5] <= 0 ? "끔" : (mProfile[5] + "ms"));
++        styleTapTile(mAnimFilterTile, null, mAnimFilterVal, mProfile[5] > 0, true);
 +
 +        final int tbIdx = findNearestStepIndex(TEXT_BOLD_STEPS, mProfile[6]);
 +        mTextBoldVal.setText(TEXT_BOLD_LABELS[tbIdx]);
++        styleTapTile(mTextBoldTile, null, mTextBoldVal, mProfile[6] != -1, true);
 +
-+        if (mDpiVal != null && mDpiMinusBtn != null && mDpiPlusBtn != null && mRestartBtn != null) {
++        if (mDpiTile != null && mDpiVal != null) {
 +            final boolean dpiEnabled = mEditingApp && mAppScopeEligible;
-+            mDpiVal.setText(!dpiEnabled ? "앱 전용" : (mProfile[7] <= 0 ? "기본" : (mProfile[7] + "dpi")));
-+            mDpiVal.setTextColor(dpiEnabled ? Color.BLACK : 0xFF888888);
-+            styleMiniStep(mDpiMinusBtn, dpiEnabled);
-+            styleMiniStep(mDpiPlusBtn, dpiEnabled);
++            mDpiVal.setText(!dpiEnabled ? "앱 전용"
++                    : (mProfile[7] <= 0 ? "기본" : Integer.toString(mProfile[7])));
++            styleTapTile(mDpiTile, mDpiLabelView, mDpiVal, dpiEnabled && mProfile[7] > 0, dpiEnabled);
++        }
 +
-+            final boolean dpiDirty = dpiEnabled && (mProfile[7] != mInitialDpi || mProfile[7] > 0);
-+            mRestartBtn.setEnabled(dpiEnabled);
-+            styleSegment(mRestartBtn, dpiDirty && mProfile[7] != mInitialDpi, dpiEnabled);
++        if (mRestartBtn != null) {
++            final boolean showRestart = mAppScopeEligible && mEditingApp && mProfile[7] != mInitialDpi;
++            mRestartBtn.setVisibility(showRestart ? View.VISIBLE : View.GONE);
 +        }
 +
 +        refreshAdvancedVisibility();
@@ -72897,80 +72957,131 @@ index 00000000..2416f447
 +        return bestIdx;
 +    }
 +
-+    private TextView makeSectionLabel(String text) {
-+        final TextView tv = new TextView(mContext);
-+        tv.setText(text);
-+        tv.setTextColor(Color.BLACK);
-+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+        tv.setTypeface(Typeface.DEFAULT_BOLD);
-+        return tv;
-+    }
-+
-+    private TextView makeActionChip(String text) {
-+        final TextView tv = new TextView(mContext);
-+        tv.setText(text);
-+        tv.setTextColor(Color.BLACK);
-+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-+        tv.setTypeface(Typeface.DEFAULT_BOLD);
-+        tv.setPadding(dp(10), dp(5), dp(10), dp(5));
-+        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
-+        return tv;
-+    }
-+
-+    private TextView makeSegmentButton(String text) {
++    private TextView makeHeaderButton(String text, boolean primary) {
 +        final TextView tv = new TextView(mContext);
 +        tv.setText(text);
 +        tv.setGravity(Gravity.CENTER);
-+        tv.setTextColor(Color.BLACK);
++        tv.setTextColor(primary ? COLOR_PRIMARY_TEXT : COLOR_LABEL_TEXT);
 +        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
 +        tv.setTypeface(Typeface.DEFAULT_BOLD);
-+        tv.setMinHeight(dp(34));
++        tv.setMinHeight(dp(30));
++        tv.setPadding(dp(10), dp(4), dp(10), dp(4));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(6),
++                primary ? COLOR_PRIMARY_BORDER : 0xFFBBBBBB,
++                primary ? stroke15dp() : stroke1dp()));
++        return tv;
++    }
++
++    private TextView makeScopeTabButton(String text) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMinHeight(dp(32));
++        tv.setPadding(dp(8), dp(4), dp(8), dp(4));
++        return tv;
++    }
++
++    private void styleScopeTab(TextView tv, boolean selected) {
++        if (tv == null) return;
++        if (selected) {
++            tv.setBackground(makeBoxDrawable(Color.BLACK, dp(5), Color.BLACK, 0));
++            tv.setTextColor(Color.WHITE);
++        } else {
++            tv.setBackground(makeBoxDrawable(Color.TRANSPARENT, dp(5), Color.TRANSPARENT, 0));
++            tv.setTextColor(0xFF444444);
++        }
++    }
++
++    private TextView makeSegmentButton(String text, int minHeightPx) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextColor(COLOR_PRIMARY_TEXT);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMinHeight(minHeightPx);
 +        tv.setPadding(dp(6), dp(5), dp(6), dp(5));
-+        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
-+        return tv;
-+    }
-+
-+    private TextView makeMiniStepButton(String text) {
-+        final TextView tv = new TextView(mContext);
-+        tv.setText(text);
-+        tv.setGravity(Gravity.CENTER);
-+        tv.setTextColor(Color.BLACK);
-+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-+        tv.setTypeface(Typeface.DEFAULT_BOLD);
-+        tv.setLayoutParams(new LinearLayout.LayoutParams(dp(30), dp(28)));
-+        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
++        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(6), COLOR_PRIMARY_BORDER, stroke15dp()));
 +        return tv;
 +    }
 +
 +    private void styleSegment(TextView tv, boolean selected, boolean enabled) {
 +        if (tv == null) return;
 +        tv.setEnabled(enabled);
++        final int r = dp(6);
 +        if (!enabled) {
-+            tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
-+            tv.setTextColor(0xFF999999);
++            tv.setBackground(makeBoxDrawable(
++                    COLOR_DISABLED_FILL, r, COLOR_DISABLED_BORDER, stroke1dp()));
++            tv.setTextColor(COLOR_DISABLED_TEXT);
 +        } else if (selected) {
-+            tv.setBackground(makeBoxDrawable(Color.BLACK, dp(3), Color.BLACK, 1));
++            tv.setBackground(makeBoxDrawable(Color.BLACK, r, Color.BLACK, stroke1dp()));
 +            tv.setTextColor(Color.WHITE);
 +        } else {
-+            tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), Color.BLACK, 1));
-+            tv.setTextColor(Color.BLACK);
++            tv.setBackground(makeBoxDrawable(
++                    Color.WHITE, r, COLOR_PRIMARY_BORDER, stroke15dp()));
++            tv.setTextColor(COLOR_PRIMARY_TEXT);
 +        }
 +    }
 +
-+    private void styleMiniStep(TextView tv, boolean enabled) {
-+        if (tv == null) return;
-+        tv.setEnabled(enabled);
-+        tv.setBackground(makeBoxDrawable(Color.WHITE, dp(3), SUBTLE_BORDER, 1));
-+        tv.setTextColor(enabled ? Color.BLACK : 0xFF999999);
++    private void styleTapTile(LinearLayout tile, TextView labelView, TextView valView,
++            boolean customized, boolean enabled) {
++        if (tile == null) return;
++        final int r = dp(6);
++        if (!enabled) {
++            tile.setBackground(makeBoxDrawable(
++                    COLOR_DISABLED_FILL, r, COLOR_DISABLED_BORDER, stroke1dp()));
++            if (labelView != null) labelView.setTextColor(COLOR_DISABLED_TEXT);
++            valView.setTextColor(COLOR_DISABLED_TEXT);
++        } else {
++            tile.setBackground(makeBoxDrawable(
++                    Color.WHITE, r,
++                    customized ? Color.BLACK : COLOR_SUBTLE_BORDER,
++                    customized ? stroke15dp() : stroke1dp()));
++            if (labelView != null) labelView.setTextColor(COLOR_MUTED_TEXT);
++            valView.setTextColor(Color.BLACK);
++        }
++    }
++
++    private TextView makeFooterButton(String text, boolean primarySolid, boolean secondaryTinted) {
++        final TextView tv = new TextView(mContext);
++        tv.setText(text);
++        tv.setGravity(Gravity.CENTER);
++        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
++        tv.setTypeface(Typeface.DEFAULT_BOLD);
++        tv.setMaxLines(1);
++        tv.setEllipsize(TextUtils.TruncateAt.END);
++        tv.setPadding(dp(6), dp(4), dp(6), dp(4));
++        if (primarySolid) {
++            tv.setBackground(makeBoxDrawable(Color.BLACK, dp(6), Color.BLACK, stroke1dp()));
++            tv.setTextColor(Color.WHITE);
++        } else if (secondaryTinted) {
++            tv.setBackground(makeBoxDrawable(
++                    COLOR_SURFACE_FILL, dp(6), COLOR_PRIMARY_BORDER, stroke15dp()));
++            tv.setTextColor(COLOR_PRIMARY_TEXT);
++        } else {
++            tv.setBackground(makeBoxDrawable(
++                    Color.WHITE, dp(6), COLOR_PRIMARY_BORDER, stroke15dp()));
++            tv.setTextColor(COLOR_PRIMARY_TEXT);
++        }
++        return tv;
++    }
++
++    private LinearLayout.LayoutParams footerParams(float weight, int marginEndPx) {
++        final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
++                0, dp(40), weight);
++        lp.setMarginEnd(marginEndPx);
++        return lp;
 +    }
 +
 +    private GradientDrawable makeBoxDrawable(int fillColor, int radiusPx,
-+            int strokeColor, int strokeDp) {
++            int strokeColor, int strokePx) {
 +        final GradientDrawable d = new GradientDrawable();
 +        d.setColor(fillColor);
 +        d.setCornerRadius(radiusPx);
-+        if (strokeDp > 0) {
-+            d.setStroke(Math.max(1, dp(strokeDp)), strokeColor);
++        if (strokePx > 0) {
++            d.setStroke(strokePx, strokeColor);
 +        }
 +        return d;
 +    }
@@ -72991,6 +73102,14 @@ index 00000000..2416f447
 +
 +    private int dp(int v) {
 +        return Math.round(v * mContext.getResources().getDisplayMetrics().density);
++    }
++
++    private int stroke1dp() {
++        return Math.max(1, dp(1));
++    }
++
++    private int stroke15dp() {
++        return Math.max(2, Math.round(1.5f * mContext.getResources().getDisplayMetrics().density));
 +    }
 +
 +    private static int clamp(int v, int min, int max) {
@@ -76787,10 +76906,10 @@ index 91809a1..3c791fd 100644
              rowView.setOnClickListener(row.action == null ? null : v -> row.action.run());
              // setOnClickListener(null) also sets clickable; apply the row policy last.
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-index 6d48c45..f9e9e9e 100644
+index 6d48c45..f84a740 100644
 --- a/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiReaderSettingsActivity.java
-@@ -6,40 +6,159 @@
+@@ -6,40 +6,158 @@
  package com.android.settings.ridi;
  
  import android.app.Activity;
@@ -76886,7 +77005,6 @@ index 6d48c45..f9e9e9e 100644
 +    private static final int[] REFRESH_WAVEFORM_VALUES = {2, 4, 5, 3};
 +    private static final String KEY_AUTO_REFRESH_DELAY = "ridi_auto_refresh_delay";
 +    private static final int DEFAULT_AUTO_REFRESH_DELAY = 800;
-+    private static final int[] AUTO_REFRESH_DELAYS = {600, 800, 1000, 1200};
  
      private static final int TAB_DISPLAY = 0;
      private static final int TAB_NETWORK = 1;
@@ -76950,7 +77068,7 @@ index 6d48c45..f9e9e9e 100644
  
      @Override
      protected void onCreate(Bundle savedInstanceState) {
-@@ -48,6 +167,11 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -48,6 +166,11 @@ public class RidiReaderSettingsActivity extends Activity {
          setContentView(R.layout.ridi_reader_settings);
          initBatteryPercentDefault();
          mList = findViewById(R.id.settings_list);
@@ -76962,7 +77080,7 @@ index 6d48c45..f9e9e9e 100644
          mTabs = new TextView[] {
                  findViewById(R.id.tab_display),
                  findViewById(R.id.tab_network),
-@@ -61,24 +185,200 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -61,24 +184,200 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -77164,7 +77282,7 @@ index 6d48c45..f9e9e9e 100644
          for (int i = 0; i < mTabs.length; i++) {
              mTabs[i].setBackgroundResource(i == tab
                      ? R.drawable.ridi_tab_selected : android.R.color.white);
-@@ -89,24 +389,29 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -89,24 +388,29 @@ public class RidiReaderSettingsActivity extends Activity {
          } else {
              mAdapter.replace(itemsForTab(tab));
          }
@@ -77199,7 +77317,7 @@ index 6d48c45..f9e9e9e 100644
                                  "켜져 있었을 때만 화면을 켜면 다시 켜기",
                                  Settings.System.getInt(getContentResolver(),
                                          "ridi_wifi_off_during_sleep", 1) != 0, () -> {
-@@ -116,7 +421,8 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -116,7 +420,8 @@ public class RidiReaderSettingsActivity extends Activity {
                                              "ridi_wifi_off_during_sleep", enabled == 0 ? 1 : 0);
                                      showTab(TAB_NETWORK);
                                  }),
@@ -77209,7 +77327,7 @@ index 6d48c45..f9e9e9e 100644
                                  timeFormatSummary(), is24HourFormat(),
                                  this::toggleTimeFormat),
                          item(R.drawable.ridi_icon_date, "날짜 및 시간",
-@@ -125,9 +431,17 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -125,9 +430,17 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_APPS:
                  return new Item[] {
@@ -77227,7 +77345,7 @@ index 6d48c45..f9e9e9e 100644
                          item(R.drawable.ridi_icon_storage, "저장소",
                                  "내부 저장소와 SD 카드",
                                  () -> openDetail(RidiDetailSettingsActivity.MODE_STORAGE)),
-@@ -137,54 +451,93 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -137,54 +450,93 @@ public class RidiReaderSettingsActivity extends Activity {
                  };
              case TAB_DEVICE:
                  return new Item[] {
@@ -77342,7 +77460,7 @@ index 6d48c45..f9e9e9e 100644
                  };
          }
      }
-@@ -283,7 +636,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -283,7 +635,7 @@ public class RidiReaderSettingsActivity extends Activity {
                  checked = i;
              }
          }
@@ -77351,7 +77469,7 @@ index 6d48c45..f9e9e9e 100644
                  .setTitle("슬립 모드 타이머")
                  .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                      Settings.System.putInt(getContentResolver(),
-@@ -292,8 +645,7 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -292,8 +644,7 @@ public class RidiReaderSettingsActivity extends Activity {
                      dialog.dismiss();
                      showTab(TAB_DISPLAY);
                  })
@@ -77361,7 +77479,7 @@ index 6d48c45..f9e9e9e 100644
      }
  
      private void pickNavBarTimeout() {
-@@ -310,15 +662,14 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -310,15 +661,14 @@ public class RidiReaderSettingsActivity extends Activity {
                  break;
              }
          }
@@ -77380,7 +77498,7 @@ index 6d48c45..f9e9e9e 100644
      }
  
      /**
-@@ -375,8 +726,1024 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -375,8 +725,985 @@ public class RidiReaderSettingsActivity extends Activity {
          showTab(TAB_DISPLAY);
      }
  
@@ -77474,45 +77592,6 @@ index 6d48c45..f9e9e9e 100644
 +    private int getAutoRefreshDelay() {
 +        return Settings.System.getInt(getContentResolver(),
 +                KEY_AUTO_REFRESH_DELAY, DEFAULT_AUTO_REFRESH_DELAY);
-+    }
-+
-+    private String autoRefreshDelaySummary() {
-+        final int delay = getAutoRefreshDelay();
-+        switch (delay) {
-+            case 600: return "0.6초 (빠름)";
-+            case 1000: return "1.0초 (여유)";
-+            case 1200: return "1.2초 (매우 여유)";
-+            case 800:
-+            default:
-+                return "0.8초 (권장 · 기본값)";
-+        }
-+    }
-+
-+    private void pickAutoRefreshDelay() {
-+        final String[] labels = {
-+                "0.6초 (빠름)",
-+                "0.8초 (권장 · 기본값)",
-+                "1.0초 (여유)",
-+                "1.2초 (매우 여유)"
-+        };
-+        final int current = getAutoRefreshDelay();
-+        int checked = 1;
-+        for (int i = 0; i < AUTO_REFRESH_DELAYS.length; i++) {
-+            if (AUTO_REFRESH_DELAYS[i] == current) {
-+                checked = i;
-+                break;
-+            }
-+        }
-+        showEinkDialog(new AlertDialog.Builder(this)
-+                .setTitle("새로고침 타이밍 (페이지 전환 후)")
-+                .setSingleChoiceItems(labels, checked, (dialog, which) -> {
-+                    final int selectedDelay = AUTO_REFRESH_DELAYS[which];
-+                    Settings.System.putInt(getContentResolver(),
-+                            KEY_AUTO_REFRESH_DELAY, selectedDelay);
-+                    dialog.dismiss();
-+                    refreshCurrentView(false);
-+                })
-+                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
 +    private static final int[] AUTO_POWER_OFF_HOURS = {0, 12, 24, 48};
@@ -78406,7 +78485,7 @@ index 6d48c45..f9e9e9e 100644
                  .setTitle("재부팅")
                  .setMessage("기기를 다시 시작할까요?")
                  .setNegativeButton(android.R.string.cancel, null)
-@@ -385,11 +1752,787 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -385,11 +1712,791 @@ public class RidiReaderSettingsActivity extends Activity {
                      if (power != null) {
                          power.reboot(null);
                      }
@@ -78829,9 +78908,7 @@ index 6d48c45..f9e9e9e 100644
 +                item(R.drawable.ridi_icon_waveform, "E-Ink Center 열기",
 +                        einkCenterSummary(), this::openEinkCenter),
 +                item(R.drawable.ridi_icon_applications, "앱별 E-Ink 프로필 관리",
-+                        einkAppProfilesSummary(), this::showEinkAppProfilesDialog),
-+                item(R.drawable.ridi_icon_timer, "새로고침 타이밍",
-+                        autoRefreshDelaySummary(), this::pickAutoRefreshDelay)
++                        einkAppProfilesSummary(), this::showEinkAppProfilesDialog)
 +        };
 +    }
 +
@@ -78839,7 +78916,13 @@ index 6d48c45..f9e9e9e 100644
 +        final int[] g = RidiQuickActionReceiver.loadGlobalProfile(getContentResolver());
 +        final StringBuilder sb = new StringBuilder(
 +                RidiQuickActionReceiver.EINK_MODE_SHORT[clampIndex(g[0], 5)]);
-+        sb.append(g[4] <= 0 ? " · 자동 새로고침 끔" : (" · " + g[4] + "회마다"));
++        if (g[4] <= 0) {
++            sb.append(" · 자동 새로고침 끔");
++        } else {
++            sb.append(" · ").append(g[4]).append("회마다(")
++                    .append(String.format(Locale.US, "%.1f초", getAutoRefreshDelay() / 1000f))
++                    .append(")");
++        }
 +        if (g[1] > 0) sb.append(" · 어두운색 +").append(g[1]);
 +        if (g[2] > 0) sb.append(" · 표백 +").append(g[2]);
 +        if (g[5] > 0) sb.append(" · 필터 ").append(g[5]).append("ms");
@@ -78924,7 +79007,8 @@ index 6d48c45..f9e9e9e 100644
 +                                        Toast.LENGTH_SHORT).show();
 +                            })
 +                            .setNegativeButton(android.R.string.cancel, null));
-+                })
+                 })
+-                .show();
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -79155,8 +79239,7 @@ index 6d48c45..f9e9e9e 100644
 +                    Settings.System.putInt(getContentResolver(), key, which);
 +                    dialog.dismiss();
 +                    showButtonSettings();
-                 })
--                .show();
++                })
 +                .setNegativeButton(android.R.string.cancel, null));
 +    }
 +
@@ -79195,7 +79278,7 @@ index 6d48c45..f9e9e9e 100644
          final int icon;
          final String title;
          final String summary;
-@@ -397,6 +2540,12 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -397,6 +2504,12 @@ public class RidiReaderSettingsActivity extends Activity {
          final Runnable action;
  
          Item(int icon, String title, String summary, Boolean checked, Runnable action) {
@@ -79208,7 +79291,7 @@ index 6d48c45..f9e9e9e 100644
              this.icon = icon;
              this.title = title;
              this.summary = summary;
-@@ -419,25 +2568,85 @@ public class RidiReaderSettingsActivity extends Activity {
+@@ -419,25 +2532,85 @@ public class RidiReaderSettingsActivity extends Activity {
              notifyDataSetChanged();
          }
  
@@ -81699,10 +81782,10 @@ index 0000000..e76cb47
 +}
 diff --git a/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
 new file mode 100644
-index 0000000..9eb8a18
+index 0000000..bc05fc1
 --- /dev/null
 +++ b/packages/apps/Settings/src/com/android/settings/ridi/RidiQuickActionReceiver.java
-@@ -0,0 +1,370 @@
+@@ -0,0 +1,373 @@
 +/*
 + * Copyright (C) 2026 E70Q10 Android port
 + *
@@ -81874,13 +81957,16 @@ index 0000000..9eb8a18
 +    }
 +
 +    private static void triggerFullRefresh() {
++        try {
++            final Object res = SurfaceControl.class.getMethod("requestEinkWakeRefresh").invoke(null);
++            if (res instanceof Integer && ((Integer) res) == 0) {
++                return;
++            }
++        } catch (Throwable ignored) {
++        }
 +        final int serial = SystemProperties.getInt("sys.ridi.epd.full_refresh_seq", 0) + 1;
 +        SystemProperties.set("sys.ridi.epd.full_refresh_seq",
 +                Integer.toString(serial == 0 ? 1 : serial));
-+        try {
-+            SurfaceControl.class.getMethod("requestEinkWakeRefresh").invoke(null);
-+        } catch (Throwable ignored) {
-+        }
 +    }
 +
 +    private static void handleSetEinkProfile(ContentResolver cr, Intent intent) {
@@ -83235,7 +83321,7 @@ index 119d92c..7e52f2d 100644
          PLOG(ERROR) << getId() << " failed to mount " << mDevPath;
          return -EIO;
 diff --git a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
-index ed65de8..e2ad5a5 100644
+index ed65de8..e4e0b56 100644
 --- a/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 +++ b/vendor/nxp-opensource/imx/display/gralloc_v1/framebuffer.cpp
 @@ -29,12 +29,15 @@
@@ -83290,7 +83376,7 @@ index ed65de8..e2ad5a5 100644
      /*
       * Framebuffer page the EPDC is scanning, or -1 when unknown. Only this
       * device instance pans the panel (HWC posts both its own canvas and
-@@ -273,6 +292,81 @@ static unsigned int decode_eink_flags(int policy)
+@@ -273,6 +292,60 @@ static unsigned int decode_eink_flags(int policy)
      return flags;
  }
  
@@ -83303,27 +83389,6 @@ index ed65de8..e2ad5a5 100644
 +    case 4: return E70Q10_WAVEFORM_DU;
 +    case 5: return E70Q10_WAVEFORM_A2;
 +    default: return E70Q10_WAVEFORM_AUTO;
-+    }
-+}
-+
-+static int map_cleanup_eink_waveform(int active_mode, int fallback_waveform)
-+{
-+    switch (active_mode) {
-+    case 1: return E70Q10_WAVEFORM_REAGL;
-+    case 2: return E70Q10_WAVEFORM_REAGLD;
-+    case 3: return E70Q10_WAVEFORM_GL16;
-+    case 4:
-+    case 5: return E70Q10_WAVEFORM_GC16;
-+    default: break;
-+    }
-+    switch (fallback_waveform) {
-+    case E70Q10_WAVEFORM_GC16:
-+    case E70Q10_WAVEFORM_GL16:
-+    case E70Q10_WAVEFORM_REAGL:
-+    case E70Q10_WAVEFORM_REAGLD:
-+        return fallback_waveform;
-+    default:
-+        return E70Q10_WAVEFORM_GC16;
 +    }
 +}
 +
@@ -83372,7 +83437,7 @@ index ed65de8..e2ad5a5 100644
  static uint32_t next_epdc_update_marker()
  {
      uint32_t marker;
-@@ -533,8 +627,18 @@ static bool clip_epdc_region(epdc_region_t* region, int width, int height)
+@@ -533,8 +606,18 @@ static bool clip_epdc_region(epdc_region_t* region, int width, int height)
      return region->width > 0 && region->height > 0;
  }
  
@@ -83392,7 +83457,7 @@ index ed65de8..e2ad5a5 100644
  {
      if (!ctx->epdc_pending_damage_valid) {
          ctx->epdc_pending_damage_left = damage.left;
-@@ -542,9 +646,13 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
+@@ -542,9 +625,13 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
          ctx->epdc_pending_damage_width = damage.width;
          ctx->epdc_pending_damage_height = damage.height;
          ctx->epdc_pending_damage_valid = true;
@@ -83406,7 +83471,7 @@ index ed65de8..e2ad5a5 100644
      const int right = std::max(
              ctx->epdc_pending_damage_left + ctx->epdc_pending_damage_width,
              damage.left + damage.width);
-@@ -564,6 +672,7 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
+@@ -564,6 +651,7 @@ static void accumulate_epdc_damage(fb_context_t* ctx,
  static void clear_pending_epdc_damage(fb_context_t* ctx)
  {
      ctx->epdc_pending_damage_valid = false;
@@ -83414,7 +83479,7 @@ index ed65de8..e2ad5a5 100644
      ctx->epdc_pending_damage_left = 0;
      ctx->epdc_pending_damage_top = 0;
      ctx->epdc_pending_damage_width = 0;
-@@ -1152,13 +1261,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1152,13 +1240,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       */
      /* A logical first/full redraw is not a physical panel cleanup. */
      bool panel_cleanup = requested_full_refresh || boot_refresh ||
@@ -83431,7 +83496,7 @@ index ed65de8..e2ad5a5 100644
              !sleep_request;
      const bool explicit_damage = ctx->epdc_damage_valid;
      const bool explicit_no_damage = ctx->epdc_damage_none;
-@@ -1196,8 +1306,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1196,8 +1285,10 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       * if this frame later fails so stale coordinates cannot leak into another
       * SurfaceFlinger frame.
       */
@@ -83442,7 +83507,7 @@ index ed65de8..e2ad5a5 100644
  
      if (explicit_policy && (update_policy & EINK_POLICY_DISABLE) != 0) {
          // Do not advance the shadow: it represents the last frame submitted
-@@ -1214,7 +1326,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1214,7 +1305,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
      const bool pending_damage_before_post =
              ctx->epdc_pending_damage_valid;
      if (explicit_damage)
@@ -83451,7 +83516,7 @@ index ed65de8..e2ad5a5 100644
  
      if (ctx->epdc_shadow_size != frame_size) {
          free(ctx->epdc_shadow);
-@@ -1231,6 +1343,30 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1231,6 +1322,30 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
              ALOGE("E70Q10_EPDC scan allocation failed size=%zu", frame_size);
      }
  
@@ -83482,7 +83547,7 @@ index ed65de8..e2ad5a5 100644
      if (ctx->epdc_shadow_valid) {
          const bool accumulated_damage_valid =
                  ctx->epdc_pending_damage_valid;
-@@ -1245,7 +1381,12 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1245,7 +1360,12 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          const unsigned long accumulated_area =
                  (unsigned long)accumulated_damage.width *
                  accumulated_damage.height;
@@ -83496,7 +83561,7 @@ index ed65de8..e2ad5a5 100644
                  accumulated_area * 100 >=
                  (unsigned long)width * height * EPDC_FULL_AREA_PERCENT;
  
-@@ -1260,7 +1401,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1260,7 +1380,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          }
  
          if (explicit_no_damage && !accumulated_damage_valid &&
@@ -83505,7 +83570,7 @@ index ed65de8..e2ad5a5 100644
              return;
          } else {
              /*
-@@ -1367,7 +1508,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1367,7 +1487,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
                  clear_pending_epdc_damage(ctx);
                  return;
              }
@@ -83514,7 +83579,7 @@ index ed65de8..e2ad5a5 100644
                      (policy_full && policy_app && !explicit_no_damage)) {
                  /* No damage metadata: execute the request on the full panel. */
                  regions[0].left = 0;
-@@ -1402,6 +1543,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1402,6 +1522,14 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          regions[0].height = height;
      }
  
@@ -83529,7 +83594,7 @@ index ed65de8..e2ad5a5 100644
      /*
       * An application asking for FULL means "clean the whole panel", so honor it
       * literally. The framework's system-default FULL is only logical metadata;
-@@ -1411,7 +1560,59 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1411,7 +1539,59 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          full_refresh = true;
      }
  
@@ -83590,7 +83655,7 @@ index ed65de8..e2ad5a5 100644
      if (panel_cleanup) {
          regions[0].left = 0;
          regions[0].top = 0;
-@@ -1421,7 +1622,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1421,7 +1601,6 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
          /* A failed ioctl must leave the next post on the same cleanup path. */
          ctx->epdc_shadow_valid = false;
          full_refresh = true;
@@ -83598,7 +83663,7 @@ index ed65de8..e2ad5a5 100644
      }
  
      /*
-@@ -1460,19 +1660,53 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1460,19 +1639,50 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
       *   3. ordinary system-default redraws use AUTO, including framework FULL
       *      metadata that is not an explicit application cleanup.
       */
@@ -83608,11 +83673,7 @@ index ed65de8..e2ad5a5 100644
 +
      int waveform;
      if (panel_cleanup) {
--        waveform = E70Q10_WAVEFORM_GC16;
-+        char refresh_wave_str[PROPERTY_VALUE_MAX];
-+        property_get("sys.ridi.epd.refresh_waveform", refresh_wave_str, "2");
-+        const int custom_waveform = (int)strtol(refresh_wave_str, NULL, 10);
-+        waveform = map_cleanup_eink_waveform(active_mode, custom_waveform);
+         waveform = E70Q10_WAVEFORM_GC16;
 +    } else if (!sleep_request && active_mode >= 1 && active_mode <= 5 &&
 +            !(policy_full && policy_app)) {
 +        waveform = map_active_eink_waveform(active_mode);
@@ -83655,7 +83716,7 @@ index ed65de8..e2ad5a5 100644
      struct mxcfb_e70q10_source_bounds source_bounds;
      memset(&source_bounds, 0, sizeof(source_bounds));
      source_bounds.fb_offset = m->info.yoffset * m->finfo.line_length;
-@@ -1501,7 +1735,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1501,7 +1711,7 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
                  // The strict sleep barrier owns tagged markers. A legacy WAIT here
                  // consumes the marker before that barrier can find it (ENOENT).
                  waveform, update_mode, (wait_for_complete && !sleep_request) ? 1 : 0,
@@ -83664,7 +83725,7 @@ index ed65de8..e2ad5a5 100644
          if (update_result < 0) {
              all_submitted = false;
          } else if (marker != 0 && sleep_marker_count <
-@@ -1509,8 +1743,22 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
+@@ -1509,8 +1719,22 @@ static void epdc_refresh(fb_context_t* ctx, private_module_t* m,
              sleep_markers[sleep_marker_count++] = marker;
          }
      }
@@ -83688,7 +83749,7 @@ index ed65de8..e2ad5a5 100644
  
      record_sleep_submit(ctx, update_policy, sleep_markers,
              sleep_marker_count);
-@@ -1669,6 +1917,38 @@ static int build_sleep_overlay_regions(const bool* dirty_tiles, int cols,
+@@ -1669,6 +1893,38 @@ static int build_sleep_overlay_regions(const bool* dirty_tiles, int cols,
      return region_count;
  }
  
@@ -83727,7 +83788,7 @@ index ed65de8..e2ad5a5 100644
  static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
          const ridi_eink_sleep_overlay* overlay)
  {
-@@ -1821,6 +2101,19 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
+@@ -1821,6 +2077,19 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
          return 0;
      }
  
@@ -83747,7 +83808,7 @@ index ed65de8..e2ad5a5 100644
      /* The framebuffer is write-combined: write only, never read back. */
      for (int source_y = overlay->alpha_top;
              source_y < overlay->alpha_bottom; ++source_y) {
-@@ -1945,6 +2238,16 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
+@@ -1945,6 +2214,16 @@ static int fb_submitEinkSleepOverlay(framebuffer_device_t* dev,
      return 0;
  }
  
@@ -83764,7 +83825,7 @@ index ed65de8..e2ad5a5 100644
  static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
  {
      if (private_handle_t::validate(buffer) < 0)
-@@ -1996,6 +2299,15 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -1996,6 +2275,15 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
      }
  
      {
@@ -83780,7 +83841,7 @@ index ed65de8..e2ad5a5 100644
          m->info.activate = FB_ACTIVATE_VBL;
          m->info.xoffset = 0;
          m->info.yoffset = page * E70Q10_FB_HEIGHT;
-@@ -2012,6 +2324,18 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
+@@ -2012,6 +2300,18 @@ static int fb_post(struct framebuffer_device_t* dev, buffer_handle_t buffer)
          if (ctx->epdc_display == true) {
              epdc_refresh(ctx, m,
                      reinterpret_cast<const unsigned char*>(hnd->base));
@@ -83799,7 +83860,7 @@ index ed65de8..e2ad5a5 100644
          }
  
          m->currentBuffer = buffer;
-@@ -2264,6 +2588,15 @@ static int fb_close(struct hw_device_t *dev)
+@@ -2264,6 +2564,15 @@ static int fb_close(struct hw_device_t *dev)
  {
      fb_context_t* ctx = (fb_context_t*)dev;
      if (ctx) {
@@ -83815,7 +83876,7 @@ index ed65de8..e2ad5a5 100644
          free(ctx->epdc_shadow);
          free(ctx->epdc_scan);
          pthread_mutex_destroy(&ctx->epdc_sleep_lock);
-@@ -2284,6 +2617,9 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -2284,6 +2593,9 @@ int fb_device_open(hw_module_t const* module, const char* name,
          /* Which page the panel scans is unknown until this instance pans it. */
          dev->epdc_scan_page = -1;
          dev->epdc_update_policy = -1;
@@ -83825,7 +83886,7 @@ index ed65de8..e2ad5a5 100644
  
          /* initialize the procs */
          dev->device.common.tag = HARDWARE_DEVICE_TAG;
-@@ -2299,12 +2635,25 @@ int fb_device_open(hw_module_t const* module, const char* name,
+@@ -2299,12 +2611,25 @@ int fb_device_open(hw_module_t const* module, const char* name,
                  reinterpret_cast<void*>(fb_getEinkSleepSubmitSequence);
          dev->device.reserved_proc[2] =
                  reinterpret_cast<void*>(fb_submitEinkSleepOverlay);
