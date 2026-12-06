@@ -70157,10 +70157,10 @@ index 9ee1c4c4..68271ab5 100644
 +        android:textStyle="bold" />
  </LinearLayout>
 diff --git a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml
-index 1056dafc..111245c6 100644
+index 1056dafc..d3a3614a 100644
 --- a/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml
 +++ b/frameworks/base/packages/SystemUI/res/layout/ridi_reader_running_apps.xml
-@@ -1,58 +1,64 @@
+@@ -1,58 +1,63 @@
  <?xml version="1.0" encoding="utf-8"?>
  <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
 +    android:id="@+id/ridi_running_apps_root"
@@ -70228,14 +70228,14 @@ index 1056dafc..111245c6 100644
 +    <View
 +        android:layout_width="match_parent"
 +        android:layout_height="1dp"
-+        android:background="#ffe0e0e0" />
++        android:background="#ff000000" />
 +
      <FrameLayout
 +        android:id="@+id/ridi_running_apps_list_wrap"
          android:layout_width="match_parent"
 -        android:layout_height="500dp"
-+        android:layout_height="wrap_content"
-         android:background="#ffffffff">
+-        android:background="#ffffffff">
++        android:layout_height="wrap_content">
  
          <com.android.systemui.ridi.ReaderEinkListView
              android:id="@+id/ridi_running_apps_list"
@@ -70244,11 +70244,11 @@ index 1056dafc..111245c6 100644
 +            android:layout_height="wrap_content"
              android:cacheColorHint="#ffffffff"
 -            android:divider="#ff999999"
-+            android:divider="#ffe6e6e6"
++            android:divider="#ffcccccc"
              android:dividerHeight="1dp"
              android:drawSelectorOnTop="false"
              android:fadingEdge="none"
-@@ -64,26 +70,33 @@
+@@ -64,26 +69,33 @@
          <TextView
              android:id="@+id/ridi_running_apps_empty"
              android:layout_width="match_parent"
@@ -70270,7 +70270,7 @@ index 1056dafc..111245c6 100644
          android:layout_width="match_parent"
          android:layout_height="1dp"
 -        android:background="#ff777777" />
-+        android:background="#ffe0e0e0" />
++        android:background="#ff000000" />
  
 -    <Button
 +    <TextView
@@ -70568,7 +70568,7 @@ index b8e7d37c..3700cf9a 100644
  
      private void showFrontlightError() {
 diff --git a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
-index aa8a8056..20c33d98 100644
+index aa8a8056..002b52ef 100644
 --- a/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
 +++ b/frameworks/base/packages/SystemUI/src/com/android/systemui/ridi/ReaderRunningAppsActivity.java
 @@ -7,10 +7,14 @@ import android.content.Intent;
@@ -70597,14 +70597,16 @@ index aa8a8056..20c33d98 100644
      private int mGeneration;
      private boolean mResumed;
      private boolean mStopping;
-@@ -60,14 +65,22 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -60,14 +65,24 @@ public class ReaderRunningAppsActivity extends Activity {
          setContentView(R.layout.ridi_reader_running_apps);
          getWindow().getDecorView().setElevation(0f);
          mActivityManager = getSystemService(ActivityManager.class);
 +        final float d = getResources().getDisplayMetrics().density;
 +        final int r6 = Math.round(6f * d);
-+        findViewById(R.id.ridi_running_apps_root).setBackground(
-+                makeBox(Color.WHITE, r6, Color.BLACK, Math.max(2, Math.round(1.5f * d))));
++        final int border = Math.max(2, Math.round(1.5f * d));
++        final View root = findViewById(R.id.ridi_running_apps_root);
++        root.setBackground(makeBox(Color.WHITE, r6, Color.BLACK, border));
++        root.setPadding(border, border, border, border);
 +        mListWrap = findViewById(R.id.ridi_running_apps_list_wrap);
          mList = findViewById(R.id.ridi_running_apps_list);
          mEmpty = findViewById(R.id.ridi_running_apps_empty);
@@ -70622,7 +70624,7 @@ index aa8a8056..20c33d98 100644
      }
  
      @Override
-@@ -113,6 +126,7 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -113,6 +128,7 @@ public class ReaderRunningAppsActivity extends Activity {
          mClear.setEnabled(false);
          final int user = ActivityManager.getCurrentUser();
          if (mApps.isEmpty()) {
@@ -70630,7 +70632,7 @@ index aa8a8056..20c33d98 100644
              mList.setVisibility(View.GONE);
              mEmpty.setText(R.string.ridi_running_apps_loading);
              mEmpty.setVisibility(View.VISIBLE);
-@@ -133,15 +147,57 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -133,15 +149,57 @@ public class ReaderRunningAppsActivity extends Activity {
                  mApps.clear();
                  mApps.addAll(result);
                  mAdapter.notifyDataSetChanged();
@@ -70689,7 +70691,7 @@ index aa8a8056..20c33d98 100644
      private List<AppEntry> collectApps(int user) {
          final PackageManager pm = getPackageManager();
          final Intent launcher = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
-@@ -151,36 +207,127 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -151,36 +209,127 @@ public class ReaderRunningAppsActivity extends Activity {
          }
          final Set<Integer> protectedUids = new HashSet<>();
          protectedUids.add(Process.myUid());
@@ -70820,7 +70822,7 @@ index aa8a8056..20c33d98 100644
                  // User-installed background apps are included even without a launcher icon.
                  // System daemons without an app entry are not user stop targets.
                  if ((info.flags & ApplicationInfo.FLAG_SYSTEM) != 0
-@@ -188,19 +335,69 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -188,19 +337,69 @@ public class ReaderRunningAppsActivity extends Activity {
                  if ((info.flags & ApplicationInfo.FLAG_PERSISTENT) != 0
                          || protectedUids.contains(info.uid)
                          || UserHandle.getAppId(info.uid) < Process.FIRST_APPLICATION_UID) continue;
@@ -70891,7 +70893,7 @@ index aa8a8056..20c33d98 100644
      private void stopApp(AppEntry app) {
          stopApps(Collections.singletonList(app));
      }
-@@ -208,7 +405,7 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -208,7 +407,7 @@ public class ReaderRunningAppsActivity extends Activity {
      private void stopApps(List<AppEntry> targets) {
          if (mStopping || targets.isEmpty()) return;
          mStopping = true;
@@ -70900,7 +70902,7 @@ index aa8a8056..20c33d98 100644
          ++mGeneration; // Discard any in-flight snapshot from before the stop.
          mAdapter.notifyDataSetChanged();
          mWorker.execute(() -> {
-@@ -216,6 +413,9 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -216,6 +415,9 @@ public class ReaderRunningAppsActivity extends Activity {
              for (AppEntry app : targets) {
                  try {
                      mActivityManager.forceStopPackageAsUser(app.packageName, app.user);
@@ -70910,7 +70912,7 @@ index aa8a8056..20c33d98 100644
                  } catch (RuntimeException e) {
                      // Continue stopping the remaining apps if one stop fails.
                      Log.w(TAG, "Unable to stop " + app.packageName, e);
-@@ -238,21 +438,57 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -238,21 +440,57 @@ public class ReaderRunningAppsActivity extends Activity {
          final String label;
          final Drawable icon;
          final int importance;
@@ -70973,7 +70975,7 @@ index aa8a8056..20c33d98 100644
          }
      }
  
-@@ -262,18 +498,26 @@ public class ReaderRunningAppsActivity extends Activity {
+@@ -262,18 +500,26 @@ public class ReaderRunningAppsActivity extends Activity {
          @Override public long getItemId(int position) { return position; }
          @Override
          public View getView(int position, View view, ViewGroup parent) {
