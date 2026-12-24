@@ -119,17 +119,6 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 - GPU(Vivante GC320)를 끄고 CPU로만 그립니다. 켜 두면 약 512번째 절전에서 멈추기 때문입니다. 3D 그래픽(WebGL)은 동작하지 않습니다.
 - 다시 시작부터 홈 화면까지 약 40초 걸립니다.
 
-## 확인 범위 (Android 10)
-
-| 항목 | 상태 |
-|---|---|
-| 부팅, SELinux Enforcing, Wi-Fi, SD, 두 홈 앱 | `stab60e` 실기기 확인 |
-| 깊은 절전 33.7시간 연속 대기 (절전 94회, 오류 0) | 같은 커널 계열 이전 판에서 확인 |
-| 리더 앱 7종 (교보도서관, 교보eBook E-Ink, 밀리의 서재, 알라딘 eBook, 카카오페이지, 시리즈, RIDIPAPER 4) | 개인이 직접 사용하며 확인 |
-| E-Ink 홈 독서 기록 (연속 독서일, 달력) | 며칠 사용하며 확인 중 |
-| 순정 4.4에서 10으로 직접 설치 | 실기기 기록 없음 |
-| SD 스튜디오 Windows, macOS | 실제 기기 설치 미확인 |
-
 ## 알려진 제한
 
 - Android 10과 Linux 4.9는 모두 공식 지원이 끝났습니다.
