@@ -1,7 +1,7 @@
-# RIDI PAPER PRO (E70Q10): Android 8.0 / 8.1 / 10 비교
+# RIDI PAPER PRO (E70Q10): 순정 Android 4.4 / Android 10 비교
 
-RIDI PAPER PRO(Netronix E70Q10, NXP i.MX6SoloLite)용 비공식 Android 이미지의 버전별 차이를 정리한 문서입니다.
-8.0은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)의 작업이며, 8.1과 10은 이를 바탕으로 이식했습니다.
+RIDI PAPER PRO(Netronix E70Q10, NXP i.MX6SoloLite)의 순정 펌웨어 1.6.5P(Android 4.4)와 비공식 Android 10 이미지의 차이를 정리한 문서입니다.
+Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)의 Android 8.0 작업을 바탕으로 이식했습니다.
 
 > [!WARNING]
 > RIDI 공식 펌웨어가 아닙니다. 설치 중 기기가 부팅되지 않거나 데이터가 지워질 수 있습니다. 먼저 eMMC 전체를 백업하세요.
@@ -10,130 +10,153 @@ RIDI PAPER PRO(Netronix E70Q10, NXP i.MX6SoloLite)용 비공식 Android 이미�
 
 | 버전 | 기준 이미지 | 빌드 |
 |---|---|---|
-| 8.0 | INO-33 `RIDI8-261202` | 2026-11-30 |
-| 8.1 | `final-20261210` | 2026-12-10 |
-| 10 | `stab34c` | 2026-12-13, `e70q10.20261213.1735` |
+| 순정 4.4 | `update-1.6.5P-2024081601` | 2024-08-16, `eng.ridi.20240816.203841` |
+| Android 10 | `stab60e` | 2026-12-24, `e70q10.20261224.1941` |
 
-버전, 보안 패치, 인증서 수, 메모리 값은 각 이미지에서 직접 읽었습니다. 8.0 이후 배포본과는 다를 수 있습니다.
+순정 값은 롬의 `build.prop`, 커널 이미지와 앱을 직접 분석해 얻었습니다. Android 10 값은 설치한 실기기에서 읽었습니다.
 
 ## 플랫폼
 
-| 항목 | 8.0 | 8.1 | 10 |
-|---|---|---|---|
-| Android / API | 8.0.0 / 26 | 8.1.0 / 27 | 10 / 29 |
-| 소스 기준 | NXP O8.0.0_1.0.0 GA | AOSP `android-8.1.0_r81` | AOSP `android-10.0.0_r47` + `android-security-10.0.0_r75` |
-| Linux 커널 | 4.9.17 | 4.9.17 | 4.9.337 |
-| WebView (Chromium) | 138.0.7204.183 | 138.0.7204.183 | 160.0.8195.35 |
-| 보안 패치 수준 | 2017-11-05 | 2017-12-05 | 2023-02-01 |
-| 추가 보안 수정 | 없음 | 없음 | LineageOS 17.1에서 선별 (2026-04-19 커밋까지) |
-| 시스템 루트 인증서 | 156개 | 135개 | 146개 (AOSP main 2025-02 기준, 3개 제거) |
-| 화면 합성 | HWC1 | HWC1 | HWC 2.1, NEON 2D 합성 |
-| OpenGL ES 표기 버전 | 1.1 | 2.0 | 2.0 |
-| 소프트웨어 GL | libagl | libagl + Mesa swrast | Mesa swrast |
-| 빌드 유형 | `user` | `user` | `user` |
-| 앱 힙 (growthlimit / size) | 96 / 256 MB | 128 / 256 MB | 128 / 256 MB |
-| 기본 dex2oat 필터 | `quicken` | `speed-profile` | `speed-profile` |
+| 항목 | 순정 4.4 | Android 10 |
+|---|---|---|
+| Android / API | 4.4.2 (`KOT49H`) / 19 | 10 / 29 |
+| 소스 기준 | RIDI 순정 | AOSP `android-10.0.0_r47` + `android-security-10.0.0_r75` |
+| Linux 커널 | 3.0.35 (#218, 2024-08-16) | 4.9.337 |
+| WebView (Chromium) | 30 | 160.0.8195.35 (ThinLTO 빌드) |
+| 보안 패치 수준 | 없음 (속성이 생기기 전 버전) | 2023-02-01 |
+| 추가 보안 수정 | 없음 | LineageOS 17.1에서 선별 (2026-04-19 커밋까지) |
+| 시스템 루트 인증서 | 145개 | 146개 (AOSP main 2025-02 기준, 3개 제거) |
+| 화면 합성 (Android 10) | - | HWC 2.1, NEON 2D 합성, 앱은 CPU Skia, GPU 끔 |
+| 앱 힙 (growthlimit / size) | 128 / 384 MB | 128 / 256 MB |
+| 저메모리 모드 / zRAM | 끔 / 없음 | 켬 / 512 MB |
+| 화면 밀도 | 290 | 300 |
+| 모델명 | `PAPER PRO` | `PAPER PRO` (순정과 같게) |
 
 보안 관련 참고:
 
-- `2023-02-01`은 Android 10이 포함된 마지막 공식 보안 게시판입니다. 커널과 vendor 패치 수준을 뜻하는 `-05`는 표시하지 않습니다.
+- `2023-02-01`은 Android 10이 포함된 마지막 공식 보안 게시판입니다.
 - LineageOS 수정은 전부가 아니라 이 기기에 맞는 항목만 적용했습니다. 2026-04-19는 가져온 코드의 날짜이며 공식 패치 수준이 아닙니다.
 - Linux 4.9.337은 4.9 LTS의 마지막 버전이며, 이후 공식 수정은 없습니다.
 
 ## 기능
 
-| 기능 | 8.0 | 8.1 | 10 |
-|---|:---:|:---:|:---:|
-| 페이지 키, 전면 조명, 슬립 화면, 자석 커버 | O | O | O |
-| XAPK 설치 | O | O | O |
-| E-Ink 센터, 앱별 E-Ink 프로필 | - | O | O |
-| 자동 전체 새로고침 횟수 설정 | - | O | O |
-| 상단 빠른 패널 | - | O | O |
-| 물리 버튼 동작 설정 | - | O | O |
-| 사용자 글꼴, 글자 굵기 | - | O | O |
-| 앱별 DPI | - | O | O |
-| 전체 및 앱별 CPU 프로필 | - | O | O |
-| 앱별 dexopt 방식 선택 | - | O | O |
-| 자동 전원 끄기 | - | O | O |
-| RidiLiteLauncher | - | O | O |
-| 파일 앱 전용 화면 | O | O | 흑백 테마만 |
-| exFAT 포맷 (`mkfs.exfat`) | - | - | O |
-| 순환 진단 로그 켜기, 끄기, 삭제 | - | - | O |
-| 기기 정보의 보안, 커널, WebView 버전 표시 | - | - | O |
+| 기능 | 순정 4.4 | Android 10 |
+|---|:---:|:---:|
+| 순정 리디 앱 (홈·서재·서점·뷰어 겸용, P213_1.6.5) | O | - |
+| WordWeb 영어 사전 | O | - |
+| 리디 공식 업데이트 (OTA) | O | - |
+| 페이지 키, 전면 조명, 슬립 화면, 자석 커버 | O | O |
+| 퀵 런처 (4×2), 터치 잠금 | O | O (순정 모양) |
+| 한글 기본 키보드 | O | O |
+| 최신 앱 설치 (minSdk 20 이상) | - | O |
+| 홈 앱 선택 (E-Ink 심플 홈 / E-Ink 홈) | - | O |
+| 독서 기록 (하루 목표, 연속 독서일, 주간·달력) | - | O |
+| E-Ink 센터, 앱별 E-Ink 프로필 | - | O |
+| 자동 전체 새로고침 횟수 (모든 앱) | - | O |
+| 상단 빠른 패널 | - | O |
+| 페이지·퀵 버튼 짧게/길게/두 번 동작 지정, 앱별 넘김 방향 | - | O |
+| 하단 바 조명·새로고침·회전 버튼, 바 높이 3단계 | - | O |
+| 사용자 글꼴, 글자 굵기, 앱별 DPI | - | O |
+| 전체 및 앱별 CPU 프로필 | - | O |
+| 앱별 실행 속도 최적화 (수동, 예상 시간 표시) | - | O |
+| 배터리 보호 모드 (최대 약 90% / 80%) | - | O |
+| 절전 모드 자동 켜기 | - | O |
+| 지난 절전 소모, 대기 예상 일수 표시 | - | O |
+| 자동 전원 끄기 | - | O |
+| 인터넷 앱 광고·추적 차단 (List-KR, HaGeZi) | - | O |
+| 키보드 선택 메뉴 | - | O |
+| exFAT 포맷 (`mkfs.exfat`) | - | O |
+| 순환 진단 로그 켜기, 끄기, 삭제 | - | O |
+| WebGL | - | - |
 
-## 8.0 → 8.1 주요 변경
-
-- NXP 8.0 기반 소스를 AOSP `android-8.1.0_r81`로 옮기고 E70Q10에 필요한 NXP 변경만 유지
-- E-Ink 센터, 상단 빠른 패널, 버튼 설정, 글꼴, CPU 프로필, RidiLiteLauncher 추가
-- 512MB zRAM, lmkd, dexopt 등 저메모리 설정 조정
-- 커널 sdcardfs의 이중 해제로 인한 부팅 반복 수정
-- exFAT 5.8과 Wi-Fi 전원 관리 변경을 원작 2026-12-04 버전에서 반영
-
-## 8.1 → 10 주요 변경
+## 순정 4.4 → Android 10 주요 변경
 
 **플랫폼과 보안**
 
-- AOSP 10으로 이식하고 8.1의 E-Ink 기능을 다시 적용, SELinux Enforcing 유지
-- Linux 4.9.17에서 4.9.337로 병합, 사용하지 않는 드라이버 제거
-- `cpufreq` 쓰기 전용 속성을 읽을 때 발생하던 커널 패닉 수정
-- WebView를 Chromium 160으로 교체
+- Android 4.4.2를 Android 10으로, 커널 3.0.35를 4.9.337로 교체
+- WebView 30을 Chromium 160으로 교체(링크 시간 최적화로 글자 크기 변경 후 다시 그리기 약 13% 단축)
+- SELinux Enforcing 유지, 루트 인증서 갱신, LineageOS 보안 수정 선별 적용
+- 모델명과 제조사는 순정 값(`PAPER PRO`, `RIDIBOOKS`)을 유지해 알라딘 eBook 등의 E-Ink 기기 판정을 지킴
 
-**화면과 전원**
+**화면과 E-Ink**
 
-- HWC1에서 HWC 2.1로 전환, 빈 영역과 부팅 배경을 흰색으로 변경
-- 부팅 애니메이션이 EGL 없이 바뀐 영역만 그리도록 변경
-- `KEEP_SCREEN_ON`을 쓰는 리더 화면에서도 슬립 타이머가 동작하도록 수정
-- 네트워크 전환 wakelock을 60초에서 5초로 단축
-- CPU interactive governor, eMMC 및 SD I/O 설정 조정
+- HWC 2.1 + E-Ink 전용 갱신 경로, 바뀐 영역만 패널로 전송
+- E-Ink 센터에서 갱신 방식·자동 새로고침·애니메이션 필터·글자 진하기를 앱마다 저장
+- 부팅 로고와 애니메이션을 순정처럼 흰 화면 위에 표시, 재시작 때는 깜박임 1회로 줄임
+- 아이콘을 300dpi에 맞춰 미리 축소해 흐림을 줄이고, 하단 바 아이콘 6개를 같은 굵기 세트로 다시 그림
+- 순정 1.6.5P의 리소스를 분석해 퀵 런처, 터치 잠금, 조명 창, 빠른 패널, 설정 창 모양을 순정과 같게 맞춤
 
-**호환성과 안정성** (10 이식 과정에서 생긴 문제의 수정 포함)
+**전원**
 
-- DRM HAL 누락으로 밀리의 서재가 종료되던 문제 수정
-- SD 카드 자동 마운트, exFAT 검사와 포맷 추가
-- 부팅 중 `system_server` 교착, 업데이트 후 앱 최적화 강등, SD 마운트 시 MediaProvider 종료 수정
-- 왼쪽 가장자리 밝기 조절 오작동, 충전 LED 색, 런처 Wi-Fi 버튼 수정
+- 순정 커널을 분석해 같은 방식의 깊은 절전(PMIC LDO3 차단)을 적용
+- PMIC 초기값, SoC 전압(1.4V → 1.25V)을 순정·데이터시트 기준에 맞춤
+- 배터리 보호 모드(PMIC 충전 완료 전압을 낮춰 최대 약 90% / 80%), 절전 모드 자동 켜기
+- 위험 배터리 경고 10%, 완충 LED 끔은 순정과 같게
+
+**홈 화면**
+
+- E-Ink 심플 홈(기본): 앱 격자, 폴더, 검색, 상단 바 7개 버튼
+- E-Ink 홈: 하단 탭 `홈 | 서재 | 모든 앱 | 검색`. 이어 읽기, 오늘의 독서와 하루 목표, 연속 독서일, 주간 기록, 달력, 리더 앱 서재
+- 두 홈은 같은 설정 메뉴(격자, 아이콘, 글자 크기, 상단 바, 백업·복원)를 씀
+- 뒤에 있을 때 자기 메모리 약 4MB(아이콘과 글자 캐시를 비우고, 돌아오면 디스크 캐시에서 바로 복원)
+
+## 대기 전력
+
+| 조건 | 순정 커널 3.0.35 | Android 10 커널 |
+|---|---|---|
+| 최소 램디스크, 깊은 절전 | 3.96 mA | 약 4.4 mA |
+| 최소 램디스크, 일반 절전 | 7.8 mA | - |
+| 실제 사용 대기 33.7시간 (USB 분리, Wi-Fi 끔) | - | 평균 4.55 mA, 깨어남 시간당 약 2.8회, 100% → 86% |
+
+같은 기기의 PMIC 전류 적산 카운터로 쟀습니다. 순정은 Android 전체가 아니라 순정 커널과 최소 램디스크로 잰 값이므로, 절대값보다 두 커널의 차이(약 0.5 mA)를 보세요.
+
+## 순정보다 불리한 점
+
+- 순정 리디 앱이 없습니다. 리디 책은 리디 앱을 따로 설치해 읽습니다.
+- 리더 앱이 기기를 새 기기로 보고 다시 로그인을 요구할 수 있습니다.
+- 공식 OTA가 없습니다. 새 판은 SD 카드와 fastboot로 직접 설치합니다.
+- Android 10이 더 무거워 저메모리 모드로 동작하며, 앱당 최대 힙이 384MB에서 256MB로 줄었습니다.
+- GPU(Vivante GC320)를 끄고 CPU로만 그립니다. 켜 두면 약 512번째 절전에서 멈추기 때문입니다. 3D 그래픽(WebGL)은 동작하지 않습니다.
+- 다시 시작부터 홈 화면까지 약 40초 걸립니다.
 
 ## 확인 범위 (Android 10)
 
 | 항목 | 상태 |
 |---|---|
-| 부팅, SELinux Enforcing, Wi-Fi, SD, 런처 | `stab34c` 실기기 확인 |
-| 절전과 깨우기, Wi-Fi 재연결 | 같은 커널의 직전 빌드에서 짧게 확인 |
-| 깊은 절전 24분 46초 중 깨어 있던 시간 71.5초 | 커널 4.9.17을 쓴 이전 빌드에서 측정 |
-| 커널 4.9.337 장시간 사용 | 확인 필요 |
+| 부팅, SELinux Enforcing, Wi-Fi, SD, 두 홈 앱 | `stab60e` 실기기 확인 |
+| 깊은 절전 33.7시간 연속 대기 (절전 94회, 오류 0) | 같은 커널 계열 이전 판에서 확인 |
+| 리더 앱 7종 (교보도서관, 교보eBook E-Ink, 밀리의 서재, 알라딘 eBook, 카카오페이지, 시리즈, RIDIPAPER 4) | 개인이 직접 사용하며 확인 |
+| E-Ink 홈 독서 기록 (연속 독서일, 달력) | 며칠 사용하며 확인 중 |
 | 순정 4.4에서 10으로 직접 설치 | 실기기 기록 없음 |
-| 기존 데이터를 유지한 8.x → 10 업그레이드 | 보장하지 않음, 초기화 설치 권장 |
+| SD 스튜디오 Windows, macOS | 실제 기기 설치 미확인 |
 
 ## 알려진 제한
 
-- WebGL을 지원하지 않습니다.
-- E-Ink용 HWC 합성 최적화가 일부 남아 있습니다.
-- 10에서 이전 빌드로 되돌리면 Keystore 키를 읽지 못해 앱에 다시 로그인해야 할 수 있습니다.
+- Android 10과 Linux 4.9는 모두 공식 지원이 끝났습니다.
+- 파일 앱은 순정 전용 화면 대신 Android 기본 화면에 흑백 테마를 입힌 것입니다.
 - `boot.img`와 `vendor.img`의 커널 모듈 버전이 맞아야 합니다. 세 이미지는 항상 한 묶음으로 설치하세요.
+- 10에서 이전 빌드로 되돌리면 Keystore 키를 읽지 못해 앱에 다시 로그인해야 할 수 있습니다.
 
-## SD 업로더
+## RIDI SD 스튜디오
 
-`PaperPro-SD-Uploader-20261213`은 Android 8, 8.1, 10 이미지를 SD 카드와 fastboot RAM 부팅으로 설치하는 Python/Tk 도구입니다.
+`RIDI SD Studio 1.0.1`은 SD 카드와 fastboot RAM 부팅으로 이미지를 설치하는 PC 프로그램입니다(Kotlin, Compose Multiplatform). Java를 따로 설치할 필요가 없습니다.
 
 | 작업 | 내용 |
 |---|---|
 | 처음 설치 | 순정 4.4 파티션을 재구성하고 설치합니다. 사용자 데이터가 초기화됩니다. |
-| 업데이트 | 바뀐 4MiB 블록만 쓰고 전체를 다시 읽어 검증합니다. 초기화 옵션이 있습니다. |
-| 사용자 데이터 초기화 | OS는 유지하고 `/data`만 초기화합니다. |
-| 백업으로 되돌리기 | 이 도구로 만든 eMMC 전체 백업을 같은 기기에 복원합니다. |
+| 업데이트 | 앱과 데이터를 두고 시스템만 바꿉니다. |
+| 클린 설치, 데이터 초기화 | 기기의 데이터를 지웁니다. |
+| 전체 백업, 백업 복원 | 기기 저장 공간 전체(약 8GB)를 SD 카드에 저장하거나 되돌립니다. |
+| 서명 복구 | 서명이 맞지 않아 켜지지 않는 기기를 고칩니다. |
+| 결과 확인 | 기기에서 작업한 SD 카드의 결과와 기록을 봅니다. |
 
-Android 10 지원을 위해 커널과 Wi-Fi 모듈의 일치 검사, 같은 블록 건너뛰기, Android 10 설치 화면을 추가했습니다.
+| 운영체제 | 실행 |
+|---|---|
+| Linux x64 | `ridi-sd-studio/ridi-sd-studio` |
+| Windows 10/11 x64 | `RIDI SD Studio.cmd` (SD 카드를 포맷할 때만 관리자 확인) |
+| macOS 12 이상 | `RIDI SD Studio.app` (처음에는 개인정보 보호 및 보안에서 열기 허용) |
 
-필요한 것: Python 3.10 이상과 Tkinter, fastboot, 16GB 이상 SD 카드
-
-```sh
-# Linux (SD 포맷에는 관리자 권한 필요)
-sudo -E python3 ridi_gui.py
-```
-
-Windows는 `start.cmd`, macOS는 `start.command`로 실행합니다. 8.x에서 10으로 올릴 때는 **업데이트**와 **설치 후 userdata·cache 초기화**를 함께 선택하세요.
-
-이 묶음은 Linux에서 실행과 8.1, 10 이미지 검증 및 패키지 생성을 확인했습니다. Windows와 macOS에서의 실제 설치는 확인하지 않았습니다. 이전 Windows 실행판 `PaperProSD.exe`는 Android 10 지원이 확인되지 않았습니다.
+기존 `emmc-tool`과 같은 입력으로 만든 결과(이미지 해시, 램디스크 항목, `update.conf`)가 같음을 확인했고, Linux에서 실기기 업데이트를 확인했습니다. Windows와 macOS에서의 실제 설치와 전체 백업·복원은 확인하지 않았습니다.
 
 ## 다운로드와 해시
 
@@ -141,13 +164,13 @@ Windows는 `start.cmd`, macOS는 `start.command`로 실행합니다. 8.x에서 1
 
 | 파일 | SHA-256 |
 |---|---|
-| Android 8.1 `boot.img` | `9a543738cc946eef58a2e10917251cf8438a65f3295d3c945af83daab80dd849` |
-| Android 8.1 `system.img` | `8314545b131dee7f673d261c9fa4333b015d2bb687c643dbbc0a767b4f997470` |
-| Android 8.1 `vendor.img` | `03d5d15661fe30787d2e94276b7fdc604b68b6716c8785bb40509534f737357f` |
-| Android 10 `boot.img` | `07711d922b63f216981541d8b9cabdd2e5d8502e1e8785bddf05d40f8b10b96e` |
-| Android 10 `system.img` | `4db8b9f8596d7ebdcf2ae2abdead56c895620fa6dcf0884bc5d9a83e778d639a` |
-| Android 10 `vendor.img` | `5cf0f95e56cecb851e637dbaf156f1d18887369178e6eff9c031165d5798f715` |
-| `PaperPro-SD-Uploader-20261213.zip` | `8ee6d9a22b3f74f08f0b071094dd86ebc78a20437910aabcb81027040401f737` |
+| Android 10 `boot.img` | `18d5cd71960279d82b28eade35c5ecfe49dd690055d4963ef3fc9b0fb5a9a058` |
+| Android 10 `system.img` | `dc7af18d3c53ed454b2a6dfea2ba0c0cf1565f3590b74b81b11014e37a061582` |
+| Android 10 `vendor.img` | `0f450557a7cca6e38e62a16f58b45b21989370281ccd0778966079a2b151cb8e` |
+| `ridi-sd-studio-1.0.1-linux-x64.tar.gz` | `fd3df37206bad50968a6680eabea42bf1d6509bfeed22771866fe8f11846f58f` |
+| `ridi-sd-studio-1.0.1-windows-x64.zip` | `69a3e62a6a84b8388ad949580e68eeaf35c55110c4c3c1b90bf156ebbf2cc759` |
+| `ridi-sd-studio-1.0.1-macos-arm64.tar.gz` | `6a769a5476193c2af2614f14a4d18330086ea113cc24ae0837210c7f57927b1e` |
+| `ridi-sd-studio-1.0.1-macos-x64.tar.gz` | `17c8feeadc4403358a84f39d85660acc18e0bac668573ff7d179c2d2988cf8fe` |
 
 ## 소스, 라이선스, 출처
 
@@ -155,7 +178,8 @@ Windows는 `start.cmd`, macOS는 `start.command`로 실행합니다. 8.x에서 1
 - 8.0 원작과 설치 도구: [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro), [ridi-paper-pro-sd-tools](https://github.com/INO-33/ridi-paper-pro-sd-tools)
 - 플랫폼과 보안 수정: AOSP, NXP, LineageOS
 - WebView: Chromium
-- 각 구성 요소는 원래 라이선스를 따릅니다. 업로더에 쓰인 LZO와 SHA-256 코드의 고지는 `licenses/`에 있습니다.
-- RIDI 상표, 순정 화면, 패널 waveform 등 기기에서 나온 자료에는 재사용 라이선스를 부여하지 않습니다. 이 이미지는 기존 RIDI PAPER PRO 사용자를 위한 것입니다.
+- 광고 차단 목록: List-KR, HaGeZi (GPLv3, 고지는 인터넷 앱 `assets/BLOCKLIST_*.txt`)
+- 각 구성 요소는 원래 라이선스를 따릅니다.
+- RIDI 상표, 순정 화면·아이콘, 패널 waveform 등 기기에서 나온 자료에는 재사용 라이선스를 부여하지 않습니다. 이 이미지는 기존 RIDI PAPER PRO 사용자를 위한 것입니다.
 
 이 프로젝트는 AI를 활용해 개발했습니다. 충분히 검증되지 않은 동작이 있을 수 있습니다.
