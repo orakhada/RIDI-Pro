@@ -126,7 +126,8 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 | 항목 | 상태 |
 |---|---|
-| 부팅, SELinux Enforcing, Wi-Fi, SD, 두 홈 앱 | 바로 전 판 `stab60f` 실기기 확인, `stab60g`는 설치 확인 전 |
+| 부팅, SELinux Enforcing | `stab60g` 실기기 확인 |
+| Wi-Fi, SD, 두 홈 앱 | 바로 전 판 `stab60f` 실기기 확인 |
 | 깊은 절전 96.2시간 연속 대기 (깊은 절전 229회, 오류·재부팅 0) | `stab60f` 실기기 확인 |
 | 리더 앱 7종 (교보도서관, 교보eBook E-Ink, 밀리의 서재, 알라딘 eBook, 카카오페이지, 시리즈, RIDIPAPER 4) | 개인이 직접 사용하며 확인 |
 | E-Ink 홈 독서 기록 (연속 독서일, 달력) | 개인이 직접 사용하며 확인 |
@@ -163,7 +164,7 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 ## 다운로드와 해시
 
-다운로드: [릴리스 링크 입력]
+다운로드: [v4.1.0 릴리스](https://github.com/orakhada/RIDI-Pro/releases/tag/v4.1.0)
 
 | 파일 | SHA-256 |
 |---|---|
@@ -178,7 +179,7 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 ## 소스, 라이선스, 출처
 
-- 커널 소스(GPL-2.0): [이 빌드에 해당하는 커널 소스 링크 입력]
+- 커널 소스(GPL-2.0): [ridi-e70q10-kernel-4.9.337-stab60g.tar.xz](https://github.com/orakhada/RIDI-Pro/releases/download/v4.1.0/ridi-e70q10-kernel-4.9.337-stab60g.tar.xz)
 - 8.0 원작과 설치 도구: [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro), [ridi-paper-pro-sd-tools](https://github.com/INO-33/ridi-paper-pro-sd-tools)
 - 플랫폼과 보안 수정: AOSP, NXP, LineageOS
 - WebView: Chromium
