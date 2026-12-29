@@ -11,7 +11,7 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 | 버전 | 기준 이미지 | 빌드 |
 |---|---|---|
 | 순정 4.4 | `update-1.6.5P-2024081601` | 2024-08-16, `eng.ridi.20240816.203841` |
-| Android 10 | `stab60e` | 2026-12-24, `e70q10.20261224.1941` |
+| Android 10 | `stab60g` | 2026-12-29, `e70q10.20261229.1101` |
 
 순정 값은 롬의 `build.prop`, 커널 이미지와 앱을 직접 분석해 얻었습니다. Android 10 값은 설치한 실기기에서 읽었습니다.
 
@@ -59,10 +59,10 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 | 사용자 글꼴, 글자 굵기, 앱별 DPI | - | O |
 | 전체 및 앱별 CPU 프로필 | - | O |
 | 앱별 실행 속도 최적화 (수동, 예상 시간 표시) | - | O |
-| 배터리 보호 모드 (최대 약 90% / 80%) | - | O |
+| 배터리 보호 모드 (켜면 약 85%까지 충전) | - | O |
 | 절전 모드 자동 켜기 | - | O |
 | 지난 절전 소모, 대기 예상 일수 표시 | - | O |
-| 자동 전원 끄기 | - | O |
+| 전원 끄기 타이머 (절전 12·24·48시간 뒤, 기본 꺼짐) | - | O |
 | 인터넷 앱 광고·추적 차단 (List-KR, HaGeZi) | - | O |
 | 키보드 선택 메뉴 | - | O |
 | exFAT 포맷 (`mkfs.exfat`) | - | O |
@@ -88,9 +88,9 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 **전원**
 
-- 순정 커널을 분석해 같은 방식의 깊은 절전(PMIC LDO3 차단)을 적용
+- 순정 커널을 분석해 깊은 절전(PMIC LDO3 차단)을 적용. 순정이 함께 끄는 LDO1·LDO5·DC3은 끄지 않음
 - PMIC 초기값, SoC 전압(1.4V → 1.25V)을 순정·데이터시트 기준에 맞춤
-- 배터리 보호 모드(PMIC 충전 완료 전압을 낮춰 최대 약 90% / 80%), 절전 모드 자동 켜기
+- 배터리 보호 모드(PMIC 충전 완료 전압을 4.10V로 낮춰 약 85%까지 충전), 절전 모드 자동 켜기
 - 위험 배터리 경고 10%, 완충 LED 끔은 순정과 같게
 
 **홈 화면**
@@ -104,11 +104,14 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 | 조건 | 순정 커널 3.0.35 | Android 10 커널 |
 |---|---|---|
-| 최소 램디스크, 깊은 절전 | 3.96 mA | 약 4.4 mA |
-| 최소 램디스크, 일반 절전 | 7.8 mA | - |
-| 실제 사용 대기 33.7시간 (USB 분리, Wi-Fi 끔) | - | 평균 4.55 mA, 깨어남 시간당 약 2.8회, 100% → 86% |
+| 최소 램디스크, 깊은 절전 (카운터 값) | 3.96 mA | 약 4.4 mA |
+| 최소 램디스크, 일반 절전 (카운터 값) | 7.8 mA | - |
+| 실제 대기 33.7시간 (이전 판, USB 분리, Wi-Fi 끔) | - | 카운터 값 평균 4.55 mA, 깨어남 시간당 약 2.8회 |
+| 실제 대기 96.2시간 (`stab60f`, USB 분리, Wi-Fi 끔) | - | **실제 평균 약 2.35 mA, 하루 약 5%, 완충 대기 약 20일**, 깨어남 시간당 약 2.4회 |
 
-같은 기기의 PMIC 전류 적산 카운터로 쟀습니다. 순정은 Android 전체가 아니라 순정 커널과 최소 램디스크로 잰 값이므로, 절대값보다 두 커널의 차이(약 0.5 mA)를 보세요.
+"카운터 값"은 같은 기기의 PMIC 전류 적산 카운터로 잰 값입니다. 이 카운터는 절전 중에 실제보다 약 2 mA 높게 읽는 것으로 보여(아래 참고) 절대값으로 쓰면 안 됩니다. 순정은 Android 전체가 아니라 순정 커널과 최소 램디스크로 잰 값이므로, 절대값보다 두 커널의 차이(약 0.5 mA)를 보세요.
+
+96.2시간 시험은 대기 뒤 같은 완충 조건(4.20V)까지 다시 들어간 양 약 226 mAh로 계산했습니다(배터리 용량 1123 mAh, 기기 1대에서 1회 측정). 같은 동안 카운터는 약 4.36 mA로 읽었습니다. `stab60g`부터 잔량 표시에서 이 차이를 보정합니다. 이 동안 깨어 있던 시간은 12분 43초(0.2%)였습니다.
 
 ## 순정보다 불리한 점
 
@@ -119,6 +122,17 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 - GPU(Vivante GC320)를 끄고 CPU로만 그립니다. 켜 두면 약 512번째 절전에서 멈추기 때문입니다. 3D 그래픽(WebGL)은 동작하지 않습니다.
 - 다시 시작부터 홈 화면까지 약 40초 걸립니다.
 
+## 확인 범위 (Android 10)
+
+| 항목 | 상태 |
+|---|---|
+| 부팅, SELinux Enforcing, Wi-Fi, SD, 두 홈 앱 | 바로 전 판 `stab60f` 실기기 확인, `stab60g`는 설치 확인 전 |
+| 깊은 절전 96.2시간 연속 대기 (깊은 절전 229회, 오류·재부팅 0) | `stab60f` 실기기 확인 |
+| 리더 앱 7종 (교보도서관, 교보eBook E-Ink, 밀리의 서재, 알라딘 eBook, 카카오페이지, 시리즈, RIDIPAPER 4) | 개인이 직접 사용하며 확인 |
+| E-Ink 홈 독서 기록 (연속 독서일, 달력) | 개인이 직접 사용하며 확인 |
+| 순정 4.4에서 10으로 직접 설치 | 실기기 기록 없음 |
+| SD 스튜디오 Windows, macOS | 실제 기기 설치 미확인 |
+
 ## 알려진 제한
 
 - Android 10과 Linux 4.9는 모두 공식 지원이 끝났습니다.
@@ -128,7 +142,7 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 ## RIDI SD 스튜디오
 
-`RIDI SD Studio 1.0.1`은 SD 카드와 fastboot RAM 부팅으로 이미지를 설치하는 PC 프로그램입니다(Kotlin, Compose Multiplatform). Java를 따로 설치할 필요가 없습니다.
+`RIDI SD Studio 1.0.2`는 SD 카드와 fastboot RAM 부팅으로 이미지를 설치하는 PC 프로그램입니다(Kotlin, Compose Multiplatform). Java를 따로 설치할 필요가 없습니다.
 
 | 작업 | 내용 |
 |---|---|
@@ -145,7 +159,7 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 | Windows 10/11 x64 | `RIDI SD Studio.cmd` (SD 카드를 포맷할 때만 관리자 확인) |
 | macOS 12 이상 | `RIDI SD Studio.app` (처음에는 개인정보 보호 및 보안에서 열기 허용) |
 
-기존 `emmc-tool`과 같은 입력으로 만든 결과(이미지 해시, 램디스크 항목, `update.conf`)가 같음을 확인했고, Linux에서 실기기 업데이트를 확인했습니다. Windows와 macOS에서의 실제 설치와 전체 백업·복원은 확인하지 않았습니다.
+기존 `emmc-tool`과 같은 입력으로 만든 결과(이미지 해시, 램디스크 항목, `update.conf`)가 같음을 확인했고, Linux에서 1.0.1로 실기기 업데이트를 확인했습니다. 1.0.2는 Windows에서 백신이나 탐색기가 SD 카드의 파일을 잡고 있을 때 준비가 실패하던 문제를 고친 판입니다. Windows와 macOS에서의 실제 설치와 전체 백업·복원은 확인하지 않았습니다.
 
 ## 다운로드와 해시
 
@@ -153,13 +167,14 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 | 파일 | SHA-256 |
 |---|---|
-| Android 10 `boot.img` | `18d5cd71960279d82b28eade35c5ecfe49dd690055d4963ef3fc9b0fb5a9a058` |
-| Android 10 `system.img` | `dc7af18d3c53ed454b2a6dfea2ba0c0cf1565f3590b74b81b11014e37a061582` |
-| Android 10 `vendor.img` | `0f450557a7cca6e38e62a16f58b45b21989370281ccd0778966079a2b151cb8e` |
-| `ridi-sd-studio-1.0.1-linux-x64.tar.gz` | `fd3df37206bad50968a6680eabea42bf1d6509bfeed22771866fe8f11846f58f` |
-| `ridi-sd-studio-1.0.1-windows-x64.zip` | `69a3e62a6a84b8388ad949580e68eeaf35c55110c4c3c1b90bf156ebbf2cc759` |
-| `ridi-sd-studio-1.0.1-macos-arm64.tar.gz` | `6a769a5476193c2af2614f14a4d18330086ea113cc24ae0837210c7f57927b1e` |
-| `ridi-sd-studio-1.0.1-macos-x64.tar.gz` | `17c8feeadc4403358a84f39d85660acc18e0bac668573ff7d179c2d2988cf8fe` |
+| Android 10 `boot.img` | `8e3fa6f16ec85ee7c2b72e8b0a753e4b18970854e6e2b66c14b812f056930840` |
+| Android 10 `system.img` | `26b625dc13c820584c85ff4fdcf683f47290967c9f345c572e191e59edc055fe` |
+| Android 10 `vendor.img` | `52a5631633972ff3d84af7d22edd744d2b60e768fb3c2910684e6900786ecb16` |
+| 커널 소스 `ridi-e70q10-kernel-4.9.337-stab60g.tar.xz` | `550394f503966d728644552c2864ecd7b09eb6812727466b01749ac519399858` |
+| `ridi-sd-studio-1.0.2-linux-x64.tar.gz` | `442801f1d844b6f66f2d94be0de536479317b583a5f1300444d8be882cb2df86` |
+| `ridi-sd-studio-1.0.2-windows-x64.zip` | `8fce0518aeac562cf7a22b43daa29934f67041e7c6caa82e7a7842f9027401aa` |
+| `ridi-sd-studio-1.0.2-macos-arm64.tar.gz` | `58b6aab2373a280e6cc09a9d9fc7c4cf0f1d739c35d9844953ffeed571327273` |
+| `ridi-sd-studio-1.0.2-macos-x64.tar.gz` | `55fad332437a088f541a84ab2910613002ba804e5499b6c4ff4a24a504b958d7` |
 
 ## 소스, 라이선스, 출처
 
