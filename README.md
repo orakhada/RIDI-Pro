@@ -11,7 +11,7 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 | 버전 | 기준 이미지 | 빌드 |
 |---|---|---|
 | 순정 4.4 | `update-1.6.5P-2024081601` | 2024-08-16, `eng.ridi.20240816.203841` |
-| Android 10 | `stab60g` | 2026-12-29, `e70q10.20261229.1101` |
+| Android 10 | `stab60n` | 2026-12-31, `e70q10.20261231.1712` |
 
 순정 값은 롬의 `build.prop`, 커널 이미지와 앱을 직접 분석해 얻었습니다. Android 10 값은 설치한 실기기에서 읽었습니다.
 
@@ -54,7 +54,9 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 | E-Ink 센터, 앱별 E-Ink 프로필 | - | O |
 | 자동 전체 새로고침 횟수 (모든 앱) | - | O |
 | 상단 빠른 패널 | - | O |
-| 페이지·퀵 버튼 짧게/길게/두 번 동작 지정, 앱별 넘김 방향 | - | O |
+| 페이지 버튼 4개(왼쪽·오른쪽 위/아래) 각각 짧게/두 번/길게 동작 지정 | - | O |
+| 퀵 버튼 짧게/두 번/길게 동작 지정, 앱별 넘김 방식(페이지 키·볼륨키·화면 터치) | - | O |
+| 버튼으로 메모리 정리 (백그라운드 앱 모두 종료) | - | O |
 | 하단 바 조명·새로고침·회전 버튼, 바 높이 3단계 | - | O |
 | 사용자 글꼴, 글자 굵기, 앱별 DPI | - | O |
 | 전체 및 앱별 CPU 프로필 | - | O |
@@ -107,11 +109,12 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 | 최소 램디스크, 깊은 절전 (카운터 값) | 3.96 mA | 약 4.4 mA |
 | 최소 램디스크, 일반 절전 (카운터 값) | 7.8 mA | - |
 | 실제 대기 33.7시간 (이전 판, USB 분리, Wi-Fi 끔) | - | 카운터 값 평균 4.55 mA, 깨어남 시간당 약 2.8회 |
+| 실제 대기 50.8시간 (`stab60g`, USB 분리, Wi-Fi 끔) | - | 실제 하루 약 5.3%, 완충 대기 약 19일 |
 | 실제 대기 96.2시간 (`stab60f`, USB 분리, Wi-Fi 끔) | - | **실제 평균 약 2.35 mA, 하루 약 5%, 완충 대기 약 20일**, 깨어남 시간당 약 2.4회 |
 
 "카운터 값"은 같은 기기의 PMIC 전류 적산 카운터로 잰 값입니다. 이 카운터는 절전 중에 실제보다 약 2 mA 높게 읽는 것으로 보여(아래 참고) 절대값으로 쓰면 안 됩니다. 순정은 Android 전체가 아니라 순정 커널과 최소 램디스크로 잰 값이므로, 절대값보다 두 커널의 차이(약 0.5 mA)를 보세요.
 
-96.2시간 시험은 대기 뒤 같은 완충 조건(4.20V)까지 다시 들어간 양 약 226 mAh로 계산했습니다(배터리 용량 1123 mAh, 기기 1대에서 1회 측정). 같은 동안 카운터는 약 4.36 mA로 읽었습니다. `stab60g`부터 잔량 표시에서 이 차이를 보정합니다. 이 동안 깨어 있던 시간은 12분 43초(0.2%)였습니다.
+96.2시간 시험은 대기 뒤 같은 완충 조건(4.20V)까지 다시 들어간 양 약 226 mAh로 계산했습니다(배터리 용량 1123 mAh, 기기 1대에서 1회 측정). 같은 동안 카운터는 약 4.36 mA로 읽었습니다. `stab60g`부터 잔량 표시에서 이 차이를 보정하며, 50.8시간 대기 뒤 표시(89%)와 다시 채운 양(123 mAh)의 차이는 약 0.1%p였습니다. 이 동안 깨어 있던 시간은 12분 43초(0.2%)였습니다.
 
 ## 순정보다 불리한 점
 
@@ -126,8 +129,9 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 | 항목 | 상태 |
 |---|---|
-| 부팅, SELinux Enforcing | `stab60g` 실기기 확인 |
-| Wi-Fi, SD, 두 홈 앱 | 바로 전 판 `stab60f` 실기기 확인 |
+| 부팅, SELinux Enforcing | `stab60n` 실기기 확인 |
+| 페이지 버튼 4개 × 넘김 방식 3가지의 짧게·길게 누름, 메모리 정리, 퀵 런처 | `stab60n` 실기기에서 버튼 신호를 넣어 확인 |
+| Wi-Fi, SD, 두 홈 앱 | 이전 판 `stab60f` 실기기 확인 |
 | 깊은 절전 96.2시간 연속 대기 (깊은 절전 229회, 오류·재부팅 0) | `stab60f` 실기기 확인 |
 | 리더 앱 7종 (교보도서관, 교보eBook E-Ink, 밀리의 서재, 알라딘 eBook, 카카오페이지, 시리즈, RIDIPAPER 4) | 개인이 직접 사용하며 확인 |
 | E-Ink 홈 독서 기록 (연속 독서일, 달력) | 개인이 직접 사용하며 확인 |
@@ -164,14 +168,14 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 ## 다운로드와 해시
 
-다운로드: [v4.1.0 릴리스](https://github.com/orakhada/RIDI-Pro/releases/tag/v4.1.0)
+다운로드: [v4.2.0 릴리스](https://github.com/orakhada/RIDI-Pro/releases/tag/v4.2.0)
 
 | 파일 | SHA-256 |
 |---|---|
-| Android 10 `boot.img` | `8e3fa6f16ec85ee7c2b72e8b0a753e4b18970854e6e2b66c14b812f056930840` |
-| Android 10 `system.img` | `26b625dc13c820584c85ff4fdcf683f47290967c9f345c572e191e59edc055fe` |
-| Android 10 `vendor.img` | `52a5631633972ff3d84af7d22edd744d2b60e768fb3c2910684e6900786ecb16` |
-| 커널 소스 `ridi-e70q10-kernel-4.9.337-stab60g.tar.xz` | `550394f503966d728644552c2864ecd7b09eb6812727466b01749ac519399858` |
+| Android 10 `boot.img` | `cdf95f711b168291c5275df88af4d1bb62e629879ba47ecfd544c84170f082dd` |
+| Android 10 `system.img` | `49a67e9b4e3be190e564bad90bf6de2c36249d2d436d22c0560a27dc9def942c` |
+| Android 10 `vendor.img` | `8a01b120fdbb7a1527d74cb36f30e27ed23f32bb20c5d13aa4144b80214eb879` |
+| 커널 소스 `ridi-e70q10-kernel-4.9.337-stab60n.tar.xz` | `5339c5a9acff029908791bfdfcb8053897dc27bca57b70932547c16816b36445` |
 | `ridi-sd-studio-1.0.2-linux-x64.tar.gz` | `442801f1d844b6f66f2d94be0de536479317b583a5f1300444d8be882cb2df86` |
 | `ridi-sd-studio-1.0.2-windows-x64.zip` | `8fce0518aeac562cf7a22b43daa29934f67041e7c6caa82e7a7842f9027401aa` |
 | `ridi-sd-studio-1.0.2-macos-arm64.tar.gz` | `58b6aab2373a280e6cc09a9d9fc7c4cf0f1d739c35d9844953ffeed571327273` |
@@ -179,7 +183,7 @@ Android 10은 [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro)�
 
 ## 소스, 라이선스, 출처
 
-- 커널 소스(GPL-2.0): [ridi-e70q10-kernel-4.9.337-stab60g.tar.xz](https://github.com/orakhada/RIDI-Pro/releases/download/v4.1.0/ridi-e70q10-kernel-4.9.337-stab60g.tar.xz)
+- 커널 소스(GPL-2.0): [ridi-e70q10-kernel-4.9.337-stab60n.tar.xz](https://github.com/orakhada/RIDI-Pro/releases/download/v4.2.0/ridi-e70q10-kernel-4.9.337-stab60n.tar.xz)
 - 8.0 원작과 설치 도구: [INO-33/ridi-paper-pro](https://github.com/INO-33/ridi-paper-pro), [ridi-paper-pro-sd-tools](https://github.com/INO-33/ridi-paper-pro-sd-tools)
 - 플랫폼과 보안 수정: AOSP, NXP, LineageOS
 - WebView: Chromium
